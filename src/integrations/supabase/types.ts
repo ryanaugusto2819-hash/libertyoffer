@@ -530,10 +530,16 @@ export type Database = {
           },
         ]
       }
+      ad_accounts: {
+        Row: { bm_id: string; bm_name: string; id: string; name: string; status: string; updated_at: string }
+        Insert: { bm_id?: string; bm_name?: string; id: string; name?: string; status?: string; updated_at?: string }
+        Update: { bm_id?: string; bm_name?: string; id?: string; name?: string; status?: string; updated_at?: string }
+        Relationships: []
+      }
       ad_links: {
-        Row: { ad_id: string; has_spend: boolean; name: string; offer_ad_id: string | null; offer_id: string; status: string; updated_at: string }
-        Insert: { ad_id: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id: string; status?: string; updated_at?: string }
-        Update: { ad_id?: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id?: string; status?: string; updated_at?: string }
+        Row: { account_id: string | null; ad_id: string; has_spend: boolean; name: string; offer_ad_id: string | null; offer_id: string; status: string; updated_at: string }
+        Insert: { account_id?: string | null; ad_id: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id: string; status?: string; updated_at?: string }
+        Update: { account_id?: string | null; ad_id?: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id?: string; status?: string; updated_at?: string }
         Relationships: []
       }
       offer_ads: {

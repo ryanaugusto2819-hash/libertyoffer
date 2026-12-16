@@ -121,11 +121,15 @@ export function OfferHistory({ offerId, adId, setAdId }: { offerId: string; adId
   for (const r of q.data?.finance ?? []) if (r.offer_id === offerId) { const a = which(r); options.set(a.id, a.name); }
   const links = new Map((q.data?.adLinks ?? []).map((l) => [l.ad_id, l]));
   // Com um anúncio escolhido, a comparação passa a ser entre as campanhas que usam esse anúncio.
-  const byCampaign = (r: FinanceRow) => ({ id: r.external_id ?? 'manual', name: r.external_id ? links.get(r.external_id)?.name || `Outra conta · …${r.external_id.slice(-6)}` : 'Lançamento manual' });
+  const accounts = new Map((q.data?.adAccounts ?? []).map((a) => [a.id, a]));
+  const byCampaign = (r: FinanceRow) => {
+    const link = links.get(r.external_id ?? ''); const ca = accounts.get(link?.account_id ?? '');
+    return { id: r.external_id ?? 'manual', name: r.external_id ? link?.name || `Anúncio …${r.external_id.slice(-6)}` : 'Lançamento manual', details: ca ? [{ text: ca.name, code: ca.id }, { text: ca.bm_name, code: ca.bm_id }] : [] };
+  };
   const filters = <select aria-label="Anúncio" value={adId} onChange={(e) => setAdId(e.target.value)}><option value="">Todos os anúncios</option>{[...options].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true })).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
   return <FinancialResults offer={offerId} admin={admin} filters={filters} history initialPeriod="30d"
     {...(adId ? { match: (r: FinanceRow) => which(r).id === adId } : {})}
-    group={adId ? { title: 'Por campanha', column: 'Campanha', of: byCampaign, selected: adId, select: () => setAdId('') } : { title: 'Por anúncio', column: 'Anúncio', of: which, selected: '', select: setAdId }} />;
+    group={adId ? { title: 'Por campanha', column: 'Campanha', detailColumns: ['CA', 'BM'], of: byCampaign, selected: adId, select: () => setAdId('') } : { title: 'Por anúncio', column: 'Anúncio', of: which, selected: '', select: setAdId }} />;
 }
 
 export function ProductPhotos({ offerId }: { offerId: string }) {

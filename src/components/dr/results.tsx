@@ -49,7 +49,9 @@ export function Results({ offer, setOffer, country, setCountry }: { offer: strin
 }
 
 export type FinanceRow = NonNullable<ReturnType<typeof useOperations>['data']>['finance'][number];
-type Group = { title: string; column: string; of: (r: FinanceRow) => { id: string; name: string }; selected: string; select: (id: string) => void };
+type Detail = { text: string; code?: string };
+type GroupItem = { id: string; name: string; details?: Detail[] };
+type Group = { title: string; column: string; detailColumns?: string[]; of: (r: FinanceRow) => GroupItem; selected: string; select: (id: string) => void };
 export function formatMetric(key: MetricKey, v: number | null, currency: string) {
   if (v === null) return '—';
   if (key === 'orders') return v.toLocaleString('pt-BR');
@@ -80,7 +82,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
   const uncovered = totals.orders - totals.knownOrders;
   const selected = cards.find((c) => c.key === metric)!;
   const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
-  const groups = new Map<string, { id: string; name: string; rows: typeof rows }>();
+  const groups = new Map<string, GroupItem & { rows: typeof rows }>();
   for (const r of rows) { const g = group.of(r); const found = groups.get(g.id); if (found) found.rows.push(r); else groups.set(g.id, { ...g, rows: [r] }); }
   const ranking = [...groups.values()]
     .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -Infinity) - (metricValue(a.rows, currency, metric) ?? -Infinity) || 0);
@@ -124,8 +126,8 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
             </ResponsiveContainer>
           </div>
           <div className="results-panel"><h2>{group.title}</h2>
-            <div className="table-wrap"><table><thead><tr><th>{group.column}</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
-              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={group.selected ? 'Ver tudo' : 'Ver só este'} onClick={() => group.select(group.selected ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
+            <div className="table-wrap"><table><thead><tr><th>{group.column}</th>{group.detailColumns?.map((c) => <th key={c} className="results-detail">{c}</th>)}{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
+              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={group.selected ? 'Ver tudo' : 'Ver só este'} onClick={() => group.select(group.selected ? '' : o.id)}>{o.name}</button></td>{group.detailColumns?.map((c, i) => { const d = o.details?.[i]; return <td key={c} className="results-detail">{d?.text || '—'}{d?.code && d.code !== d.text && <small>{d.code}</small>}</td>; })}{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
           </div>
           {history && <div className="results-panel"><h2>Histórico por dia</h2>
             <div className="table-wrap"><table><thead><tr><th>Data</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}<th>Leads</th></tr></thead>
