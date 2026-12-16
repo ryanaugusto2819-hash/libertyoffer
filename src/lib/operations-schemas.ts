@@ -12,6 +12,10 @@ export const publicationSchema=z.object({id:z.string().uuid().optional(),version
 export const reviewSchema=z.object({version_id:z.string().uuid(),decision:z.enum(['Aprovado','Ajustes solicitados']),notes:z.string().max(5000)}).refine(v=>v.decision!=='Ajustes solicitados'||v.notes.trim().length>0,'Informe os ajustes necessários');
 const money=z.coerce.number().finite().min(0);
 export const performanceSchema=z.object({id:z.string().uuid().optional(),offer_id:z.string().uuid(),item_id:z.string().uuid().nullable(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),currency:z.enum(currencies),ad_spend:money,revenue:money,orders:z.coerce.number().int().min(0),leads:z.coerce.number().int().min(0),product_cost:money,delivery_cost:money,payment_fees:money,other_cost:money,conversion_currency:z.enum(currencies).nullable(),conversion_rate:z.coerce.number().positive().nullable(),archived:z.boolean().default(false)}).refine(v=>(v.conversion_currency===null)===(v.conversion_rate===null),'Informe moeda e taxa de conversão juntas');
+/** Status do anúncio na oferta. Vazio = segue a Meta. */
+export const adStages=['Validado','Testando','Ativo','Pausado'] as const;
+export const adStageSchema=z.object({id:z.string().uuid(),stage:z.enum(['',...adStages])});
+export function adStatus(stage:string,links:{status:string}[]):string{return stage||(links.some(l=>l.status==='ACTIVE')?'Ativo':links.some(l=>l.status)?'Pausado':'');}
 export const offerAdSchema=z.object({id:z.string().uuid().optional(),offer_id:z.string().uuid(),name:z.string().trim().min(1,'Informe o nome do anúncio').max(160),video_url:url,notes:z.string().max(2000).default(''),cover_file_id:z.string().uuid().nullable().optional(),video_file_id:z.string().uuid().nullable().optional()});
 export type FinancialRow={currency:string;ad_spend:number;revenue:number;orders:number;leads:number;product_cost:number;delivery_cost:number;payment_fees:number;other_cost:number;conversion_currency?:string|null;conversion_rate?:number|null;impressions?:number|null;video_3s?:number|null;video_p75?:number|null;covered?:boolean};
 /** covered:false = venda ou lead de um anúncio cujo gasto não temos. Entra em vendas, faturamento, leads e conversão, mas não nas contas de custo (CPA, CPL, ROAS, lucro e ROI), que ficariam melhores do que a realidade. */
@@ -23,7 +27,7 @@ export function financialMetrics(rows:FinancialRow[],currency:string){
  const known=sum(matching.filter(r=>r.covered!==false),currency);
  const investment=spend+costs;const profit=known.revenue-known.spend-known.costs;const knownInvestment=known.spend+known.costs;
  return {spend,revenue,costs,orders,leads,impressions,investment,profit,
-  roas:known.spend?known.revenue/known.spend:0,roi:knownInvestment?profit/knownInvestment*100:0,cpa:known.orders?known.spend/known.orders:0,cpl:known.leads?known.spend/known.leads:0,
+  roas:known.spend?known.revenue/known.spend:0,roi:knownInvestment?profit/knownInvestment*100:0,roi_x:knownInvestment?known.revenue/knownInvestment:0,cpa:known.orders?known.spend/known.orders:0,cpl:known.leads?known.spend/known.leads:0,
   conversion:leads?orders/leads*100:0,cpm:impressions?adSpend/impressions*1000:0,hook:videoImpressions?v3/videoImpressions*100:0,body:v3?p75/v3*100:0,
   knownOrders:known.orders,knownLeads:known.leads,knownInvestment,videoImpressions,videoPlays:v3,count:matching.length};
 }

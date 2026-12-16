@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { localDay, mainCurrency, metricValue, periodRange } from './results';
-import { markCovered } from './operations-schemas';
+import { adStatus, markCovered } from './operations-schemas';
 
 const row = { currency: 'MXN', ad_spend: 100, revenue: 400, orders: 5, leads: 20, product_cost: 0, delivery_cost: 0, payment_fees: 0, other_cost: 0 };
 describe('Resultados do dashboard', () => {
@@ -21,9 +21,9 @@ describe('Resultados do dashboard', () => {
     expect(metricValue([{ ...row, leads: 0 }], 'MXN', 'cpl')).toBeNull();
     expect(metricValue([row], 'BRL', 'spend')).toBeNull();
   });
-  it('ROI é lucro dividido pelo investimento, e vazio sem investimento', () => {
-    expect(metricValue([row], 'MXN', 'roi')).toBe(300);
-    expect(metricValue([{ ...row, ad_spend: 800 }], 'MXN', 'roi')).toBe(-50);
+  it('ROI é faturamento dividido pelo investimento, e vazio sem investimento', () => {
+    expect(metricValue([row], 'MXN', 'roi')).toBe(4);
+    expect(metricValue([{ ...row, ad_spend: 800 }], 'MXN', 'roi')).toBe(0.5);
     expect(metricValue([{ ...row, ad_spend: 0 }], 'MXN', 'roi')).toBeNull();
   });
   it('custos ignoram vendas de anúncios sem gasto importado', () => {
@@ -33,10 +33,16 @@ describe('Resultados do dashboard', () => {
       { ...base, revenue: 4000, orders: 8, leads: 80, source: 'leona', external_id: 'b', conversion_currency: 'BRL', conversion_rate: 0.25 }], new Set(['a']));
     const v = (k: Parameters<typeof metricValue>[2], c = 'BRL') => metricValue(rows, c, k);
     expect([v('orders'), v('revenue'), v('conversion')]).toEqual([10, 1500, 10]);
-    expect([v('cpa'), v('cpl'), v('roi')]).toEqual([50, 5, 400]);
+    expect([v('cpa'), v('cpl'), v('roi')]).toEqual([50, 5, 5]);
     expect([v('cpm'), v('hook'), v('body')]).toEqual([50, 50, 25]);
-    expect([v('cpa', 'MXN'), v('roi', 'MXN')]).toEqual([200, 400]);
+    expect([v('cpa', 'MXN'), v('roi', 'MXN')]).toEqual([200, 5]);
     expect(mainCurrency(rows)).toBe('BRL');
+  });
+  it('status do anúncio segue a Meta até alguém escolher', () => {
+    expect(adStatus('', [{ status: 'CAMPAIGN_PAUSED' }, { status: 'ACTIVE' }])).toBe('Ativo');
+    expect(adStatus('', [{ status: 'CAMPAIGN_PAUSED' }])).toBe('Pausado');
+    expect(adStatus('', [{ status: '' }])).toBe('');
+    expect(adStatus('Validado', [{ status: 'CAMPAIGN_PAUSED' }])).toBe('Validado');
   });
   it('escolhe a moeda mais usada ou a da oferta', () => {
     expect(mainCurrency([row, row, { currency: 'BRL' }])).toBe('MXN');

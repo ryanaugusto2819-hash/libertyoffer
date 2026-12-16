@@ -6,8 +6,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { deleteFile, fileUrl } from '@/lib/dr.functions';
-import { deleteOfferAd, saveOfferAd } from '@/lib/operations.functions';
-import { markCovered, offerAdSchema } from '@/lib/operations-schemas';
+import { deleteOfferAd, saveOfferAd, setOfferAdStage } from '@/lib/operations.functions';
+import { adStages, adStatus, markCovered, offerAdSchema } from '@/lib/operations-schemas';
 import { mainCurrency, metricValue, type MetricKey } from '@/lib/results';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { useIsAdmin, useWorkspace } from './workspace';
@@ -39,6 +39,8 @@ export function FileImage({ id, alt, className }: { id: string; alt: string; cla
   return q.data ? <img src={q.data} alt={alt} className={className} loading="lazy" /> : <div className={className} aria-hidden />;
 }
 
+const tones: Record<string, string> = { Validado: 'success', Testando: 'warning', Ativo: 'orange', Pausado: 'neutral' };
+const plural: Record<string, string> = { Validado: 'Validados', Testando: 'Testando', Ativo: 'Ativos', Pausado: 'Pausados' };
 const shown: MetricKey[] = ['spend', 'orders', 'cpa', 'roi', 'cpl', 'conversion', 'cpm', 'hook', 'body'];
 
 export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (adId: string) => void }) {
@@ -46,7 +48,8 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
   const w = useWorkspace();
   const admin = useIsAdmin();
   const allowed = useCanSee();
-  const url = useServerFn(fileUrl);
+  const url = useServerFn(fileUrl); const setStage = useServerFn(setOfferAdStage); const qc = useQueryClient();
+  const [filter, setFilter] = useState(''); const [saving, setSaving] = useState('');
   const [editing, setEditing] = useState<OfferAd | 'new' | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string } | null>(null);
   if (!allowed) return null;
@@ -60,12 +63,20 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
   for (const r of rows) { const a = which(r); if (a.id.startsWith('meta:')) others.set(a.id, a.name); }
   const list = [...registered.map((a) => ({ id: a.id, name: a.name, ad: a as OfferAd | null })), ...[...others].map(([id, name]) => ({ id, name, ad: null }))]
     .map((a) => ({ ...a, rows: rows.filter((r) => which(r).id === a.id), links: (q.data?.adLinks ?? []).filter((l) => a.ad ? l.offer_ad_id === a.id : `meta:${l.ad_id}` === a.id) }))
+    .map((a) => ({ ...a, status: adStatus(a.ad?.stage ?? '', a.links) }))
     .sort((a, b) => (metricValue(b.rows, currency, 'orders') ?? 0) - (metricValue(a.rows, currency, 'orders') ?? 0) || (metricValue(b.rows, currency, 'spend') ?? 0) - (metricValue(a.rows, currency, 'spend') ?? 0));
+  const visible = list.filter((a) => !filter || a.status === filter);
+  async function change(id: string, stage: string) {
+    setSaving(id);
+    try { await setStage({ data: { id, stage: stage as '' } }); await qc.invalidateQueries({ queryKey: ['operations', 'finance'] }); toast.success('Status atualizado'); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(''); }
+  }
 
   return <section className="mb-8">
     <div className="section-heading"><div><h2>Anúncios da oferta <span className="count-badge">{list.length}</span></h2><p>Resultados de todo o período, somando as campanhas que usam cada anúncio.</p></div>{admin && <Button size="sm" onClick={() => setEditing('new')}><Plus />Adicionar anúncio</Button>}</div>
-    {q.isPending ? <p className="muted text-sm">Carregando anúncios…</p> : !list.length ? <Empty title="Nenhum anúncio nesta oferta" description="Os anúncios da Meta entram aqui na próxima atualização. Você também pode adicionar um." /> : <div className="ads-grid">{list.map((a) => {
-      const live = a.links.some((l) => l.status === 'ACTIVE'); const known = a.links.some((l) => l.status);
+    {list.length > 0 && <div className="ad-filters" role="group" aria-label="Filtrar por status">{['', ...adStages].map((s) => <button type="button" key={s} aria-pressed={filter === s} className={filter === s ? 'is-active' : ''} onClick={() => setFilter(s)}>{s ? plural[s] : 'Todos'} <span>{s ? list.filter((a) => a.status === s).length : list.length}</span></button>)}</div>}
+    {q.isPending ? <p className="muted text-sm">Carregando anúncios…</p> : !list.length ? <Empty title="Nenhum anúncio nesta oferta" description="Os anúncios da Meta entram aqui na próxima atualização. Você também pode adicionar um." /> : !visible.length ? <p className="muted text-sm">Nenhum anúncio com este status.</p> : <div className="ads-grid">{visible.map((a) => {
+      const live = a.links.filter((l) => l.status === 'ACTIVE').length; const meta = adStatus('', a.links);
       return <article className="ad-card" key={a.id}>
         <div className="ad-cover">{a.ad?.cover_file_id ? <FileImage id={a.ad.cover_file_id} alt={`Capa do anúncio ${a.name}`} className="ad-cover-image" /> : <Megaphone size={26} aria-hidden />}
           {a.ad?.video_file_id ? <button type="button" className="ad-play" aria-label={`Assistir ${a.name}`} onClick={async () => { try { setVideo({ url: await url({ data: { id: a.ad!.video_file_id!, download: false } }), name: a.name }); } catch (e) { toast.error(errorMessage(e)); } }}><Play size={18} /></button>
@@ -73,7 +84,8 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
         </div>
         <div className="ad-body">
           <div className="ad-title"><h3>{a.name}</h3>{admin && a.ad && <Button size="icon" variant="ghost" title={`Editar ${a.name}`} onClick={() => setEditing(a.ad)}><Pencil /></Button>}</div>
-          <p className="ad-meta">{known && <span className={`status status-${live ? 'success' : 'neutral'}`}><span />{live ? 'Ativo' : 'Pausado'}</span>}<span>{a.links.length} {a.links.length === 1 ? 'campanha' : 'campanhas'}</span></p>
+          <p className="ad-meta">{a.status && <span className={`status status-${tones[a.status]}`}><span />{a.status}</span>}<span>{a.links.length} {a.links.length === 1 ? 'campanha' : 'campanhas'}{live > 0 && ` · ${live} rodando`}</span></p>
+          {admin && a.ad && <select className="ad-status" aria-label={`Status de ${a.name}`} value={a.ad.stage} disabled={saving === a.id} onChange={(e) => void change(a.id, e.target.value)}><option value="">Automático{meta ? ` (${meta} na Meta)` : ' (segue a Meta)'}</option>{adStages.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
           <dl className="ad-metrics">{shown.map((k) => <div key={k}><dt>{k === 'conversion' ? 'Conversão' : cards.find((c) => c.key === k)!.name}</dt><dd>{formatMetric(k, metricValue(a.rows, currency, k), currency)}</dd></div>)}</dl>
           <Button size="sm" variant="outline" onClick={() => onHistory(a.id)}><History />Ver histórico</Button>
         </div>

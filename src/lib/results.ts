@@ -38,10 +38,11 @@ export function mainCurrency(rows: { currency: string; conversion_currency?: str
 }
 
 export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'cpa' | 'roi' | 'cpm' | 'hook' | 'body';
-export const percentMetrics: ReadonlySet<MetricKey> = new Set<MetricKey>(['conversion', 'roi', 'hook', 'body']);
+export const percentMetrics: ReadonlySet<MetricKey> = new Set<MetricKey>(['conversion', 'hook', 'body']);
 /** null quando falta o dado para calcular, para não mostrar um zero falso. */
 export function metricValue(rows: FinancialRow[], currency: string, key: MetricKey): number | null {
   const m = financialMetrics(rows, currency);
   const has: Record<MetricKey, unknown> = { spend: m.count, revenue: m.count, orders: m.count, conversion: m.leads, cpl: m.knownLeads && m.spend, cpa: m.knownOrders && m.spend, roi: m.knownInvestment, cpm: m.impressions, hook: m.videoImpressions, body: m.videoPlays };
-  return has[key] ? m[key] : null;
+  // ROI em múltiplo: faturamento ÷ investimento. 1x = empatou.
+  return has[key] ? (key === 'roi' ? m.roi_x : m[key]) : null;
 }

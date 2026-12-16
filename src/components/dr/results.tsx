@@ -17,7 +17,7 @@ export const cards = [
   { key: 'conversion', name: 'Taxa de conversão', label: 'Vendas ÷ leads', icon: Target, tone: 'warning' },
   { key: 'cpl', name: 'CPL', label: 'Gasto ÷ leads', icon: Users, tone: 'orange' },
   { key: 'cpa', name: 'CPA', label: 'Gasto ÷ vendas', icon: Wallet, tone: 'blue' },
-  { key: 'roi', name: 'ROI', label: 'Lucro ÷ investimento', icon: Percent, tone: 'success' },
+  { key: 'roi', name: 'ROI', label: 'Faturamento ÷ investimento', icon: Percent, tone: 'success' },
   { key: 'cpm', name: 'CPM', label: 'Custo por mil impressões', icon: Eye, tone: 'orange' },
   { key: 'hook', name: 'Hook Rate', label: 'Viram 3s ÷ impressões', icon: MousePointerClick, tone: 'blue' },
   { key: 'body', name: 'Body Rate', label: 'Viram 75% ÷ viram 3s', icon: PlayCircle, tone: 'success' },
@@ -55,6 +55,7 @@ type Group = { title: string; column: string; detailColumns?: string[]; of: (r: 
 export function formatMetric(key: MetricKey, v: number | null, currency: string) {
   if (v === null) return '—';
   if (key === 'orders') return v.toLocaleString('pt-BR');
+  if (key === 'roi') return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}x`;
   return percentMetrics.has(key) ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
 }
 
@@ -119,7 +120,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
               <BarChart data={days} margin={{ top: 12, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="date" tickFormatter={formatDate} tickLine={false} axisLine={false} minTickGap={18} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
-                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (percentMetrics.has(metric) ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
+                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (percentMetrics.has(metric) ? '%' : metric === 'roi' ? 'x' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
                 <Tooltip cursor={{ fill: 'var(--muted)' }} labelFormatter={(v) => formatDate(String(v))} formatter={(v) => [show(metric, v === null || v === undefined ? null : Number(v)), selected.name]} contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }} itemStyle={{ color: 'var(--foreground)' }} />
                 <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={42} isAnimationActive={false} />
               </BarChart>

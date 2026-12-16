@@ -105,3 +105,11 @@ p.copy-panel-wide{font-size:17px;line-height:1.9}
 .results-panel td.results-detail,.results-panel th.results-detail{text-align:left}
 .results-panel td.results-detail{white-space:normal;min-width:130px}
 .results-detail small{display:block;margin-top:3px;font-size:10px;color:var(--muted-foreground);white-space:nowrap}
+
+.ad-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.ad-filters button{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--muted-foreground);font-size:12px;cursor:pointer}
+.ad-filters button:hover{color:var(--foreground)}
+.ad-filters button.is-active{color:var(--foreground);border-color:var(--primary)}
+.ad-filters button span{font-variant-numeric:tabular-nums;opacity:.7}
+.ad-filters button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.ad-status{width:100%}
