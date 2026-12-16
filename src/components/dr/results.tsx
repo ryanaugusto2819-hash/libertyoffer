@@ -10,7 +10,7 @@ import { useIsAdmin, useWorkspace } from './workspace';
 import { useOperations } from './operations-data';
 import { Empty, formatDate } from './common';
 
-const cards = [
+export const cards = [
   { key: 'spend', name: 'Gastos', label: 'Investido em anúncios', icon: DollarSign, tone: 'orange' },
   { key: 'revenue', name: 'Faturamento', label: 'Receita das vendas', icon: TrendingUp, tone: 'success' },
   { key: 'orders', name: 'Vendas', label: 'Pedidos no período', icon: ShoppingBag, tone: 'blue' },
@@ -44,13 +44,23 @@ export function Results({ offer, setOffer, country, setCountry }: { offer: strin
   const admin = useIsAdmin();
   const allowed = admin || w.roles.some((r) => r.user_id === w.userId && r.role === 'traffic');
   const filters = <ResultsFilters {...{ offer, setOffer, country, setCountry }} />;
-  return allowed ? <FinancialResults offer={offer} setOffer={setOffer} country={country} filters={filters} admin={admin} /> : <div className="filterbar">{filters}</div>;
+  const byOffer = { title: 'Por oferta', column: 'Oferta', of: (r: { offer_id: string }) => ({ id: r.offer_id, name: w.offers.find((o) => o.id === r.offer_id)?.name ?? 'Oferta' }), selected: offer, select: setOffer };
+  return allowed ? <FinancialResults offer={offer} group={byOffer} country={country} filters={filters} admin={admin} /> : <div className="filterbar">{filters}</div>;
 }
 
-function FinancialResults({ offer, setOffer, country, filters, admin }: { offer: string; setOffer: (v: string) => void; country: string; filters: React.ReactNode; admin: boolean }) {
+export type FinanceRow = NonNullable<ReturnType<typeof useOperations>['data']>['finance'][number];
+type Group = { title: string; column: string; of: (r: FinanceRow) => { id: string; name: string }; selected: string; select: (id: string) => void };
+export function formatMetric(key: MetricKey, v: number | null, currency: string) {
+  if (v === null) return '—';
+  if (key === 'orders') return v.toLocaleString('pt-BR');
+  return percentMetrics.has(key) ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
+}
+
+/** history: mostra a tabela dia a dia. match: filtra além da oferta e do país (ex.: um anúncio). */
+export function FinancialResults({ offer, country = '', filters, admin, group, match, history = false, initialPeriod = '7d' }: { offer: string; country?: string; filters: React.ReactNode; admin: boolean; group: Group; match?: (r: FinanceRow) => boolean; history?: boolean; initialPeriod?: Period }) {
   const w = useWorkspace();
   const q = useOperations('finance');
-  const [period, setPeriod] = useState<Period>('7d');
+  const [period, setPeriod] = useState<Period>(initialPeriod);
   const [custom, setCustom] = useState({ from: '', to: '' });
   // A moeda escolhida vale só para a oferta atual: outra oferta pode vender em outra moeda.
   const [chosen, setChosen] = useState({ offer: '', currency: '' });
@@ -59,19 +69,20 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
   const { from, to } = period === 'custom' ? custom : periodRange(period);
   const finance = q.data?.finance ?? [];
   const adsWithSpend = new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''));
-  const scope = markCovered(finance, adsWithSpend).filter((r) => (offer ? r.offer_id === offer : !w.offers.find((o) => o.id === r.offer_id)?.archived) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
+  const scope = markCovered(finance, adsWithSpend).filter((r) => (offer ? r.offer_id === offer : !w.offers.find((o) => o.id === r.offer_id)?.archived) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country) && (!match || match(r)));
   const rows = scope.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
   const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
   const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
   const num = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : percentMetrics.has(key) ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
+  const show = (key: MetricKey, v: number | null) => formatMetric(key, v, currency);
   const totals = financialMetrics(rows, currency);
   const ignored = rows.length - totals.count;
   const uncovered = totals.orders - totals.knownOrders;
   const selected = cards.find((c) => c.key === metric)!;
   const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
-  const ranking = Array.from(new Set(rows.map((r) => r.offer_id)))
-    .map((id) => ({ id, name: w.offers.find((o) => o.id === id)?.name ?? 'Oferta', rows: rows.filter((r) => r.offer_id === id) }))
+  const groups = new Map<string, { id: string; name: string; rows: typeof rows }>();
+  for (const r of rows) { const g = group.of(r); const found = groups.get(g.id); if (found) found.rows.push(r); else groups.set(g.id, { ...g, rows: [r] }); }
+  const ranking = [...groups.values()]
     .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -Infinity) - (metricValue(a.rows, currency, metric) ?? -Infinity) || 0);
   const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['Impressões', totals.impressions.toLocaleString('pt-BR')], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)]];
 
@@ -112,10 +123,15 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <div className="results-panel"><h2>Por oferta</h2>
-            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
-              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
+          <div className="results-panel"><h2>{group.title}</h2>
+            <div className="table-wrap"><table><thead><tr><th>{group.column}</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
+              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={group.selected ? 'Ver tudo' : 'Ver só este'} onClick={() => group.select(group.selected ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
           </div>
+          {history && <div className="results-panel"><h2>Histórico por dia</h2>
+            <div className="table-wrap"><table><thead><tr><th>Data</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}<th>Leads</th></tr></thead>
+              <tbody>{[...days].reverse().map(({ date }) => { const day = rows.filter((r) => r.date === date); return <tr key={date}><td>{formatDate(date)}</td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(day, currency, c.key))}</td>)}<td>{financialMetrics(day, currency).leads.toLocaleString('pt-BR')}</td></tr>; })}
+                <tr className="results-total"><td>Total</td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(rows, currency, c.key))}</td>)}<td>{totals.leads.toLocaleString('pt-BR')}</td></tr></tbody></table></div>
+          </div>}
         </div>
       </>}
       {!q.isPending && !rows.length && <div className="results-empty"><div><strong>Nenhum resultado neste período</strong><p>{scope.length ? 'Escolha outro período para ver os resultados já lançados.' : 'Lance gastos, faturamento, vendas e leads para os indicadores aparecerem.'}</p></div>{admin && <Button size="sm" variant="outline" asChild><Link to="/performance"><Plus />Registrar resultados</Link></Button>}</div>}

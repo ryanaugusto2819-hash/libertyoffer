@@ -531,9 +531,15 @@ export type Database = {
         ]
       }
       ad_links: {
-        Row: { ad_id: string; has_spend: boolean; name: string; offer_id: string; updated_at: string }
-        Insert: { ad_id: string; has_spend?: boolean; name?: string; offer_id: string; updated_at?: string }
-        Update: { ad_id?: string; has_spend?: boolean; name?: string; offer_id?: string; updated_at?: string }
+        Row: { ad_id: string; has_spend: boolean; name: string; offer_ad_id: string | null; offer_id: string; status: string; updated_at: string }
+        Insert: { ad_id: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id: string; status?: string; updated_at?: string }
+        Update: { ad_id?: string; has_spend?: boolean; name?: string; offer_ad_id?: string | null; offer_id?: string; status?: string; updated_at?: string }
+        Relationships: []
+      }
+      offer_ads: {
+        Row: { cover_file_id: string | null; created_at: string; created_by: string; id: string; media_keys: string[]; name: string; notes: string; offer_id: string; video_file_id: string | null; video_url: string }
+        Insert: { cover_file_id?: string | null; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name: string; notes?: string; offer_id: string; video_file_id?: string | null; video_url?: string }
+        Update: { cover_file_id?: string | null; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name?: string; notes?: string; offer_id?: string; video_file_id?: string | null; video_url?: string }
         Relationships: []
       }
       offers: {

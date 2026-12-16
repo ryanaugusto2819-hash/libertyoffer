@@ -1,0 +1,154 @@
+import { useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useServerFn } from '@tanstack/react-start';
+import { ExternalLink, History, ImagePlus, LoaderCircle, Megaphone, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { deleteFile, fileUrl } from '@/lib/dr.functions';
+import { deleteOfferAd, saveOfferAd } from '@/lib/operations.functions';
+import { markCovered, offerAdSchema } from '@/lib/operations-schemas';
+import { mainCurrency, metricValue, type MetricKey } from '@/lib/results';
+import { refreshWorkspace } from '@/lib/workspace-refresh';
+import { useIsAdmin, useWorkspace } from './workspace';
+import { useOperations } from './operations-data';
+import { Empty, Field, Modal, errorMessage } from './common';
+import { uploadFile } from './uploads';
+import { cards, FinancialResults, formatMetric, type FinanceRow } from './results';
+
+type Data = NonNullable<ReturnType<typeof useOperations>['data']>;
+type OfferAd = Data['offerAds'][number];
+
+/** De qual anúncio da oferta é cada lançamento. Sem cadastro, o próprio código da Meta identifica. */
+function adOf(data: Data | undefined) {
+  const links = new Map((data?.adLinks ?? []).map((l) => [l.ad_id, l]));
+  const ads = new Map((data?.offerAds ?? []).map((a) => [a.id, a]));
+  return (r: FinanceRow): { id: string; name: string } => {
+    if (!r.external_id) return { id: 'manual', name: 'Lançamento manual' };
+    if (r.external_id === 'sem-anuncio') return { id: 'sem-anuncio', name: 'Sem anúncio identificado' };
+    const ad = ads.get(links.get(r.external_id)?.offer_ad_id ?? '');
+    return ad ? { id: ad.id, name: ad.name } : { id: `meta:${r.external_id}`, name: `Anúncio …${r.external_id.slice(-6)}` };
+  };
+}
+
+function useCanSee() { const w = useWorkspace(); const admin = useIsAdmin(); return admin || w.roles.some((r) => r.user_id === w.userId && r.role === 'traffic'); }
+
+export function FileImage({ id, alt, className }: { id: string; alt: string; className: string }) {
+  const url = useServerFn(fileUrl);
+  const q = useQuery({ queryKey: ['file-url', id], queryFn: () => url({ data: { id, download: false } }), staleTime: 480000 });
+  return q.data ? <img src={q.data} alt={alt} className={className} loading="lazy" /> : <div className={className} aria-hidden />;
+}
+
+const shown: MetricKey[] = ['spend', 'orders', 'cpa', 'roi', 'cpl', 'conversion', 'cpm', 'hook', 'body'];
+
+export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (adId: string) => void }) {
+  const q = useOperations('finance');
+  const w = useWorkspace();
+  const admin = useIsAdmin();
+  const allowed = useCanSee();
+  const url = useServerFn(fileUrl);
+  const [editing, setEditing] = useState<OfferAd | 'new' | null>(null);
+  const [video, setVideo] = useState<{ url: string; name: string } | null>(null);
+  if (!allowed) return null;
+  if (q.isError) return <Empty title="Não foi possível carregar os anúncios" description={q.error.message} />;
+  const which = adOf(q.data);
+  const finance = q.data?.finance ?? [];
+  const rows = markCovered(finance, new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''))).filter((r) => r.offer_id === offerId);
+  const currency = mainCurrency(rows, w.offers.find((o) => o.id === offerId)?.currency);
+  const registered = (q.data?.offerAds ?? []).filter((a) => a.offer_id === offerId);
+  const others = new Map<string, string>();
+  for (const r of rows) { const a = which(r); if (a.id.startsWith('meta:')) others.set(a.id, a.name); }
+  const list = [...registered.map((a) => ({ id: a.id, name: a.name, ad: a as OfferAd | null })), ...[...others].map(([id, name]) => ({ id, name, ad: null }))]
+    .map((a) => ({ ...a, rows: rows.filter((r) => which(r).id === a.id), links: (q.data?.adLinks ?? []).filter((l) => a.ad ? l.offer_ad_id === a.id : `meta:${l.ad_id}` === a.id) }))
+    .sort((a, b) => (metricValue(b.rows, currency, 'orders') ?? 0) - (metricValue(a.rows, currency, 'orders') ?? 0) || (metricValue(b.rows, currency, 'spend') ?? 0) - (metricValue(a.rows, currency, 'spend') ?? 0));
+
+  return <section className="mb-8">
+    <div className="section-heading"><div><h2>Anúncios da oferta <span className="count-badge">{list.length}</span></h2><p>Resultados de todo o período, somando as campanhas que usam cada anúncio.</p></div>{admin && <Button size="sm" onClick={() => setEditing('new')}><Plus />Adicionar anúncio</Button>}</div>
+    {q.isPending ? <p className="muted text-sm">Carregando anúncios…</p> : !list.length ? <Empty title="Nenhum anúncio nesta oferta" description="Os anúncios da Meta entram aqui na próxima atualização. Você também pode adicionar um." /> : <div className="ads-grid">{list.map((a) => {
+      const live = a.links.some((l) => l.status === 'ACTIVE'); const known = a.links.some((l) => l.status);
+      return <article className="ad-card" key={a.id}>
+        <div className="ad-cover">{a.ad?.cover_file_id ? <FileImage id={a.ad.cover_file_id} alt={`Capa do anúncio ${a.name}`} className="ad-cover-image" /> : <Megaphone size={26} aria-hidden />}
+          {a.ad?.video_file_id ? <button type="button" className="ad-play" aria-label={`Assistir ${a.name}`} onClick={async () => { try { setVideo({ url: await url({ data: { id: a.ad!.video_file_id!, download: false } }), name: a.name }); } catch (e) { toast.error(errorMessage(e)); } }}><Play size={18} /></button>
+            : a.ad?.video_url ? <a className="ad-play" href={a.ad.video_url} target="_blank" rel="noreferrer" aria-label={`Abrir ${a.name} no Facebook`}><ExternalLink size={16} /></a> : null}
+        </div>
+        <div className="ad-body">
+          <div className="ad-title"><h3>{a.name}</h3>{admin && a.ad && <Button size="icon" variant="ghost" title={`Editar ${a.name}`} onClick={() => setEditing(a.ad)}><Pencil /></Button>}</div>
+          <p className="ad-meta">{known && <span className={`status status-${live ? 'success' : 'neutral'}`}><span />{live ? 'Ativo' : 'Pausado'}</span>}<span>{a.links.length} {a.links.length === 1 ? 'campanha' : 'campanhas'}</span></p>
+          <dl className="ad-metrics">{shown.map((k) => <div key={k}><dt>{k === 'conversion' ? 'Conversão' : cards.find((c) => c.key === k)!.name}</dt><dd>{formatMetric(k, metricValue(a.rows, currency, k), currency)}</dd></div>)}</dl>
+          <Button size="sm" variant="outline" onClick={() => onHistory(a.id)}><History />Ver histórico</Button>
+        </div>
+      </article>;
+    })}</div>}
+    {editing && <AdForm offerId={offerId} ad={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    <Modal open={!!video} onOpenChange={() => setVideo(null)} title={video?.name ?? 'Anúncio'}>{video && <video className="media-preview" src={video.url} controls autoPlay />}</Modal>
+  </section>;
+}
+
+function AdForm({ offerId, ad, onClose }: { offerId: string; ad: OfferAd | null; onClose: () => void }) {
+  const save = useServerFn(saveOfferAd); const remove = useServerFn(deleteOfferAd); const qc = useQueryClient();
+  const [form, setForm] = useState({ name: ad?.name ?? '', video_url: ad?.video_url ?? '', notes: ad?.notes ?? '' });
+  const [cover, setCover] = useState<File | null>(null); const [video, setVideo] = useState<File | null>(null); const [busy, setBusy] = useState(false);
+  const done = async () => { await Promise.all([qc.invalidateQueries({ queryKey: ['operations', 'finance'] }), refreshWorkspace(qc, 'files')]); onClose(); };
+  return <Modal open onOpenChange={(v) => { if (!v && !busy) onClose(); }} title={ad ? 'Editar anúncio' : 'Adicionar anúncio'}>
+    <form className="form-grid" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true);
+      try {
+        const base = offerAdSchema.parse({ ...(ad ? { id: ad.id } : {}), offer_id: offerId, ...form });
+        const id = (await save({ data: base })).id;
+        if (cover || video) {
+          const files: { cover_file_id?: string; video_file_id?: string } = {};
+          if (cover) files.cover_file_id = (await uploadFile(cover, { offer_id: offerId }, 'ad')).id;
+          if (video) files.video_file_id = (await uploadFile(video, { offer_id: offerId }, 'ad')).id;
+          await save({ data: { ...base, id, ...files } });
+        }
+        toast.success('Anúncio salvo'); await done();
+      } catch (err) { toast.error(errorMessage(err)); } finally { setBusy(false); }
+    }}>
+      <Field label="Nome do anúncio *"><Input required maxLength={160} value={form.name} placeholder="Ex.: AD36" onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+      <Field label="Link do vídeo"><Input type="url" value={form.video_url} placeholder="https://" onChange={(e) => setForm({ ...form, video_url: e.target.value })} /></Field>
+      <Field label={ad?.cover_file_id ? 'Trocar capa' : 'Capa (JPG, PNG ou WEBP)'}><Input type="file" accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setCover(e.target.files?.[0] ?? null)} /></Field>
+      <Field label={ad?.video_file_id ? 'Trocar vídeo' : 'Vídeo (MP4 ou MOV)'}><Input type="file" accept=".mp4,.mov" onChange={(e) => setVideo(e.target.files?.[0] ?? null)} /></Field>
+      <div className="form-footer">{ad && <Button type="button" variant="ghost" disabled={busy} onClick={async () => { if (!window.confirm(`Remover o cadastro de "${ad.name}"? As métricas continuam na oferta.`)) return; setBusy(true); try { await remove({ data: { id: ad.id } }); toast.success('Anúncio removido'); await done(); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); } }}><Trash2 />Remover</Button>}<Button disabled={busy}>{busy ? 'Salvando…' : 'Salvar anúncio'}</Button></div>
+    </form>
+  </Modal>;
+}
+
+export function OfferHistory({ offerId, adId, setAdId }: { offerId: string; adId: string; setAdId: (id: string) => void }) {
+  const q = useOperations('finance'); const admin = useIsAdmin(); const allowed = useCanSee();
+  if (!allowed) return <Empty title="Acesso financeiro restrito" />;
+  const which = adOf(q.data);
+  const options = new Map<string, string>((q.data?.offerAds ?? []).filter((a) => a.offer_id === offerId).map((a) => [a.id, a.name]));
+  for (const r of q.data?.finance ?? []) if (r.offer_id === offerId) { const a = which(r); options.set(a.id, a.name); }
+  const links = new Map((q.data?.adLinks ?? []).map((l) => [l.ad_id, l]));
+  // Com um anúncio escolhido, a comparação passa a ser entre as campanhas que usam esse anúncio.
+  const byCampaign = (r: FinanceRow) => ({ id: r.external_id ?? 'manual', name: r.external_id ? links.get(r.external_id)?.name || `Outra conta · …${r.external_id.slice(-6)}` : 'Lançamento manual' });
+  const filters = <select aria-label="Anúncio" value={adId} onChange={(e) => setAdId(e.target.value)}><option value="">Todos os anúncios</option>{[...options].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true })).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
+  return <FinancialResults offer={offerId} admin={admin} filters={filters} history initialPeriod="30d"
+    {...(adId ? { match: (r: FinanceRow) => which(r).id === adId } : {})}
+    group={adId ? { title: 'Por campanha', column: 'Campanha', of: byCampaign, selected: adId, select: () => setAdId('') } : { title: 'Por anúncio', column: 'Anúncio', of: which, selected: '', select: setAdId }} />;
+}
+
+export function ProductPhotos({ offerId }: { offerId: string }) {
+  const w = useWorkspace(); const admin = useIsAdmin(); const qc = useQueryClient(); const del = useServerFn(deleteFile);
+  const input = useRef<HTMLInputElement>(null); const [busy, setBusy] = useState(false);
+  const photos = w.files.filter((f) => f.offer_id === offerId && f.purpose === 'product' && f.mime_type.startsWith('image'));
+  if (!admin && !photos.length) return <p className="muted text-sm">Nenhuma foto do produto.</p>;
+  async function add(list: File[]) {
+    setBusy(true);
+    try { for (const f of list) await uploadFile(f, { offer_id: offerId }, 'product'); await refreshWorkspace(qc, 'files'); toast.success(list.length > 1 ? 'Fotos adicionadas' : 'Foto adicionada'); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); if (input.current) input.current.value = ''; }
+  }
+  return <div className="photo-grid">
+    {photos.map((f) => <figure key={f.id}><FileImage id={f.id} alt={`Produto: ${f.name}`} className="photo-image" />{admin && <Button size="icon" variant="secondary" className="photo-remove" title={`Remover ${f.name}`} onClick={async () => { if (!window.confirm('Remover esta foto?')) return; try { await del({ data: { id: f.id } }); await refreshWorkspace(qc, 'files'); toast.success('Foto removida'); } catch (e) { toast.error(errorMessage(e)); } }}><Trash2 /></Button>}</figure>)}
+    {admin && <button type="button" className="photo-add" disabled={busy} onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const l = Array.from(e.dataTransfer.files); if (l.length && !busy) void add(l); }}>{busy ? <LoaderCircle className="animate-spin" size={24} /> : <ImagePlus size={24} />}<span>{busy ? 'Enviando…' : photos.length ? 'Adicionar foto' : 'Adicionar foto do produto'}</span></button>}
+    <input ref={input} type="file" multiple className="hidden" accept=".jpg,.jpeg,.png,.webp" onChange={(e) => { const l = Array.from(e.target.files ?? []); if (l.length) void add(l); }} />
+  </div>;
+}
+
+/** Foto principal no topo da oferta. */
+export function ProductThumb({ offerId, onAdd }: { offerId: string; onAdd: () => void }) {
+  const w = useWorkspace(); const admin = useIsAdmin();
+  const photo = w.files.find((f) => f.offer_id === offerId && f.purpose === 'product' && f.mime_type.startsWith('image'));
+  if (photo) return <FileImage id={photo.id} alt="Foto do produto" className="offer-thumb" />;
+  return admin ? <button type="button" className="offer-thumb offer-thumb-empty" onClick={onAdd}><ImagePlus size={20} /><span>Foto</span></button> : null;
+}

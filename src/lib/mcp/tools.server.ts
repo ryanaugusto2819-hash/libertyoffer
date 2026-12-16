@@ -46,7 +46,7 @@ const target = {
   offer_id: id('da oferta').optional(), demand_id: id('da demanda').optional(), item_id: id('do criativo').optional(),
   spy_id: id('do anúncio SPY').optional(), spy_offer_id: id('da oferta SPY').optional(),
   spy_section: z.enum(['ads', 'whatsapp_flow', 'deliverables', 'cover']).default('ads').describe('Só para spy_offer_id'),
-  purpose: z.enum(['reference', 'final', 'product']).default('reference').describe('final = nova versão de um criativo (exige item_id); product = material do produto da oferta'),
+  purpose: z.enum(['reference', 'final', 'product', 'ad']).default('reference').describe('ad = capa ou vídeo de um anúncio da oferta; final = nova versão de um criativo (exige item_id); product = material do produto da oferta'),
 };
 const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
