@@ -218,6 +218,7 @@ export const tools: Tool[] = [
   T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA, CPL e taxa de conversão (conversion = vendas ÷ leads, em %), CPM, hook (3s ÷ impressões) e body (75% ÷ 3s). Custos (CPA, CPL, ROI, lucro) consideram só anúncios com gasto importado, na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
     let q = db.from('performance_daily').select('*').eq('archived', false);
     if (a.offer_id) q = q.eq('offer_id', a.offer_id);
+    else { const off = await get(db.from('offers').select('id').eq('archived', true)); if (off.length) q = q.not('offer_id', 'in', `(${off.map((o: any) => o.id).join(',')})`); }
     if (a.item_id) q = q.eq('item_id', a.item_id);
     if (a.data_inicio) q = q.gte('date', a.data_inicio);
     if (a.data_fim) q = q.lte('date', a.data_fim);

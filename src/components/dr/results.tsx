@@ -59,7 +59,7 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
   const { from, to } = period === 'custom' ? custom : periodRange(period);
   const finance = q.data?.finance ?? [];
   const adsWithSpend = new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''));
-  const scope = markCovered(finance, adsWithSpend).filter((r) => (!offer || r.offer_id === offer) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
+  const scope = markCovered(finance, adsWithSpend).filter((r) => (offer ? r.offer_id === offer : !w.offers.find((o) => o.id === r.offer_id)?.archived) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
   const rows = scope.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
   const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
   const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
