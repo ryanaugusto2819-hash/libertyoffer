@@ -20,6 +20,11 @@ describe('Resultados do dashboard', () => {
     expect(metricValue([{ ...row, leads: 0 }], 'MXN', 'cpl')).toBeNull();
     expect(metricValue([row], 'BRL', 'spend')).toBeNull();
   });
+  it('ROI é lucro dividido pelo investimento, e vazio sem investimento', () => {
+    expect(metricValue([row], 'MXN', 'roi')).toBe(300);
+    expect(metricValue([{ ...row, ad_spend: 800 }], 'MXN', 'roi')).toBe(-50);
+    expect(metricValue([{ ...row, ad_spend: 0 }], 'MXN', 'roi')).toBeNull();
+  });
   it('escolhe a moeda mais usada ou a da oferta', () => {
     expect(mainCurrency([row, row, { currency: 'BRL' }])).toBe('MXN');
     expect(mainCurrency([], 'MXN')).toBe('MXN');

@@ -38,10 +38,10 @@ export function mainCurrency(rows: { currency: string }[], fallback = 'BRL'): st
   return (currencies as readonly string[]).includes(top) ? top : 'BRL';
 }
 
-export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl';
+export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'roi';
 /** null quando não dá para calcular (sem lançamentos ou sem leads), para não mostrar um zero falso. */
 export function metricValue(rows: FinancialRow[], currency: string, key: MetricKey): number | null {
   const m = financialMetrics(rows, currency);
-  if (!m.count || ((key === 'conversion' || key === 'cpl') && !m.leads)) return null;
+  if (!m.count || ((key === 'conversion' || key === 'cpl') && !m.leads) || (key === 'roi' && !m.investment)) return null;
   return m[key];
 }

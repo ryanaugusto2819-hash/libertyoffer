@@ -57,7 +57,7 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
   const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
   const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
   const num = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : key === 'conversion' ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
+  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : key === 'conversion' || key === 'roi' ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
   const totals = financialMetrics(rows, currency);
   const ignored = rows.length - totals.count;
   const selected = cards.find((c) => c.key === metric)!;
@@ -104,8 +104,8 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
             </ResponsiveContainer>
           </div>
           <div className="results-panel"><h2>Por oferta</h2>
-            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
-              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
+            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}<th>ROI</th></tr></thead>
+              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}<td>{show('roi', metricValue(o.rows, currency, 'roi'))}</td></tr>)}</tbody></table></div>
           </div>
         </div>
       </>}
