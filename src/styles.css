@@ -112,4 +112,10 @@ p.copy-panel-wide{font-size:17px;line-height:1.9}
 .ad-filters button.is-active{color:var(--foreground);border-color:var(--primary)}
 .ad-filters button span{font-variant-numeric:tabular-nums;opacity:.7}
 .ad-filters button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-.ad-status{width:100%}
+.ad-stages{display:flex;flex-wrap:wrap;gap:7px}
+.ad-stages .status{min-height:28px;font-size:11px}
+.ad-stages button{cursor:pointer;font-family:inherit;border:1px solid transparent}
+.ad-stages .stage-off{background:transparent;color:var(--muted-foreground);border:1px dashed var(--border)}
+.ad-stages .stage-off:hover{color:var(--foreground);border-color:var(--muted-foreground)}
+.ad-stages button:disabled{opacity:.6;cursor:wait}
+.ad-stages button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}

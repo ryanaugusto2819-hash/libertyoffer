@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { localDay, mainCurrency, metricValue, periodRange } from './results';
-import { adStatus, markCovered } from './operations-schemas';
+import { adStatuses, markCovered, toggleStage } from './operations-schemas';
 
 const row = { currency: 'MXN', ad_spend: 100, revenue: 400, orders: 5, leads: 20, product_cost: 0, delivery_cost: 0, payment_fees: 0, other_cost: 0 };
 describe('Resultados do dashboard', () => {
@@ -38,11 +38,14 @@ describe('Resultados do dashboard', () => {
     expect([v('cpa', 'MXN'), v('roi', 'MXN')]).toEqual([200, 5]);
     expect(mainCurrency(rows)).toBe('BRL');
   });
-  it('status do anúncio segue a Meta até alguém escolher', () => {
-    expect(adStatus('', [{ status: 'CAMPAIGN_PAUSED' }, { status: 'ACTIVE' }])).toBe('Ativo');
-    expect(adStatus('', [{ status: 'CAMPAIGN_PAUSED' }])).toBe('Pausado');
-    expect(adStatus('', [{ status: '' }])).toBe('');
-    expect(adStatus('Validado', [{ status: 'CAMPAIGN_PAUSED' }])).toBe('Validado');
+  it('um anúncio pode ter mais de um status', () => {
+    const paused = [{ status: 'CAMPAIGN_PAUSED' }];
+    expect(adStatuses(['Validado'], [...paused, { status: 'ACTIVE' }])).toEqual(['Ativo', 'Validado']);
+    expect(adStatuses(['Ativo', 'Validado'], paused)).toEqual(['Pausado', 'Validado']);
+    expect(adStatuses(['Ativo', 'Testando'], [{ status: '' }])).toEqual(['Ativo', 'Testando']);
+    expect(toggleStage(['Validado'], 'Testando')).toEqual(['Validado', 'Testando']);
+    expect(toggleStage(['Ativo', 'Validado'], 'Pausado')).toEqual(['Pausado', 'Validado']);
+    expect(toggleStage(['Validado'], 'Validado')).toEqual([]);
   });
   it('escolhe a moeda mais usada ou a da oferta', () => {
     expect(mainCurrency([row, row, { currency: 'BRL' }])).toBe('MXN');

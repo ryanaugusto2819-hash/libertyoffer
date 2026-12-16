@@ -12,10 +12,13 @@ export const publicationSchema=z.object({id:z.string().uuid().optional(),version
 export const reviewSchema=z.object({version_id:z.string().uuid(),decision:z.enum(['Aprovado','Ajustes solicitados']),notes:z.string().max(5000)}).refine(v=>v.decision!=='Ajustes solicitados'||v.notes.trim().length>0,'Informe os ajustes necessários');
 const money=z.coerce.number().finite().min(0);
 export const performanceSchema=z.object({id:z.string().uuid().optional(),offer_id:z.string().uuid(),item_id:z.string().uuid().nullable(),date:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),currency:z.enum(currencies),ad_spend:money,revenue:money,orders:z.coerce.number().int().min(0),leads:z.coerce.number().int().min(0),product_cost:money,delivery_cost:money,payment_fees:money,other_cost:money,conversion_currency:z.enum(currencies).nullable(),conversion_rate:z.coerce.number().positive().nullable(),archived:z.boolean().default(false)}).refine(v=>(v.conversion_currency===null)===(v.conversion_rate===null),'Informe moeda e taxa de conversão juntas');
-/** Status do anúncio na oferta. Vazio = segue a Meta. */
-export const adStages=['Validado','Testando','Ativo','Pausado'] as const;
-export const adStageSchema=z.object({id:z.string().uuid(),stage:z.enum(['',...adStages])});
-export function adStatus(stage:string,links:{status:string}[]):string{return stage||(links.some(l=>l.status==='ACTIVE')?'Ativo':links.some(l=>l.status)?'Pausado':'');}
+/** Um anúncio pode ter vários status. Ativo ou Pausado vem da Meta; Validado e Testando são marcados à mão. */
+export const adStages=['Ativo','Pausado','Validado','Testando'] as const;
+export const adStagesSchema=z.object({id:z.string().uuid(),stages:z.array(z.enum(adStages)).max(4).refine(v=>!(v.includes('Ativo')&&v.includes('Pausado')),'Escolha Ativo ou Pausado')});
+export function metaStatus(links:{status:string}[]):'Ativo'|'Pausado'|null{return links.some(l=>l.status==='ACTIVE')?'Ativo':links.some(l=>l.status)?'Pausado':null;}
+export function adStatuses(stages:readonly string[],links:{status:string}[]):string[]{const meta=metaStatus(links);return adStages.filter(s=>s==='Ativo'||s==='Pausado'?(meta?s===meta:stages.includes(s)):stages.includes(s));}
+/** Liga ou desliga um status; Ativo e Pausado nunca ficam juntos. */
+export function toggleStage(stages:readonly string[],stage:typeof adStages[number]):typeof adStages[number][]{const on=stages.includes(stage);const other=stage==='Ativo'?'Pausado':stage==='Pausado'?'Ativo':'';return adStages.filter(s=>s===stage?!on:s!==other&&stages.includes(s));}
 export const offerAdSchema=z.object({id:z.string().uuid().optional(),offer_id:z.string().uuid(),name:z.string().trim().min(1,'Informe o nome do anúncio').max(160),video_url:url,notes:z.string().max(2000).default(''),cover_file_id:z.string().uuid().nullable().optional(),video_file_id:z.string().uuid().nullable().optional()});
 export type FinancialRow={currency:string;ad_spend:number;revenue:number;orders:number;leads:number;product_cost:number;delivery_cost:number;payment_fees:number;other_cost:number;conversion_currency?:string|null;conversion_rate?:number|null;impressions?:number|null;video_3s?:number|null;video_p75?:number|null;covered?:boolean};
 /** covered:false = venda ou lead de um anúncio cujo gasto não temos. Entra em vendas, faturamento, leads e conversão, mas não nas contas de custo (CPA, CPL, ROAS, lucro e ROI), que ficariam melhores do que a realidade. */
