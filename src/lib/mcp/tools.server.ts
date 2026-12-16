@@ -1,0 +1,427 @@
+// Ferramentas do MCP. As gravações passam pelos mesmos esquemas e funções do banco que a tela usa.
+import * as z from 'zod/v4';
+import { demandSchema, inviteSchema, itemSchema, itemStatuses, offerSchema, offerStatuses, priorities, roles, validateFile, batchProgress } from '../dr-schemas';
+import { currencies, financialMetrics, performanceSchema, publicationSchema, reviewSchema, spyOfferSchema, spySchema } from '../operations-schemas';
+import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
+import { ToolError, type Ctx, type Tool } from './protocol';
+
+const BUCKET = 'dr-files';
+const id = (what: string) => z.uuid().describe(`ID ${what}`);
+const day = (d: string) => z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Use AAAA-MM-DD').describe(`${d} (AAAA-MM-DD)`);
+const str = (d: string) => z.string().describe(d);
+const limit = z.int().min(1).max(200).default(50).describe('Máximo de registros');
+const page = z.int().min(1).default(1);
+const archived = z.boolean().default(false).describe('true mostra só os arquivados');
+const perf = ['Não testado', 'Em teste', 'Vencedor', 'Perdedor', 'Pausado'] as const;
+
+/** Desembrulha a resposta do banco, transformando erro em mensagem. */
+async function get<T = any>(q: PromiseLike<{ data: any; error: { message: string } | null }>): Promise<T> {
+  const r = await q;
+  if (r.error) throw new ToolError(r.error.message);
+  return r.data as T;
+}
+async function one(q: any, what: string): Promise<any> {
+  const row = await get(q.maybeSingle());
+  if (!row) throw new ToolError(`${what} não encontrado(a) ou sem acesso.`);
+  return row;
+}
+const search = (v: string) => `%${v.replace(/[%_\\,()]/g, ' ').trim()}%`;
+const range = (q: any, a: { limite: number; pagina: number }) => q.range((a.pagina - 1) * a.limite, a.pagina * a.limite - 1);
+/** Junta o registro atual com o que mudou; null vira '' onde o esquema do app espera texto. */
+const merge = (row: any, changes: any, blank: string[] = []) => {
+  const base: any = { ...row };
+  for (const k of blank) base[k] = base[k] ?? '';
+  for (const [k, v] of Object.entries(changes)) if (v !== undefined) base[k] = v;
+  return base;
+};
+const orNull = (o: any, keys: string[]) => { const r = { ...o }; for (const k of keys) r[k] = r[k] || null; return r; };
+async function removeFiles(ctx: Ctx, paths: (string | null)[] | string | null) {
+  const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean) as string[];
+  let pending = 0;
+  for (const p of list) if ((await ctx.db.storage.from(BUCKET).remove([p])).error) pending++;
+  return { excluido: true, arquivos_removidos: list.length - pending, arquivos_pendentes: pending };
+}
+
+// ---------- Arquivos ----------
+const target = {
+  offer_id: id('da oferta').optional(), demand_id: id('da demanda').optional(), item_id: id('do criativo').optional(),
+  spy_id: id('do anúncio SPY').optional(), spy_offer_id: id('da oferta SPY').optional(),
+  spy_section: z.enum(['ads', 'whatsapp_flow', 'deliverables', 'cover']).default('ads').describe('Só para spy_offer_id'),
+  purpose: z.enum(['reference', 'final', 'product']).default('reference').describe('final = nova versão de um criativo (exige item_id); product = material do produto da oferta'),
+};
+const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
+
+async function registerFile(ctx: Ctx, a: any, name: string, size: number) {
+  const ids = ['offer_id', 'demand_id', 'item_id', 'spy_id', 'spy_offer_id'].filter((k) => a[k]);
+  if (ids.length !== 1) throw new ToolError('Informe exatamente um destino: offer_id, demand_id, item_id, spy_id ou spy_offer_id.');
+  if (a.purpose === 'final' && !a.item_id) throw new ToolError('Versão final exige item_id.');
+  validateFile(name, size);
+  const row = { name: name.slice(0, 255), mime_type: MIME[extOf(name)] ?? 'application/octet-stream', size_bytes: size, purpose: a.purpose, spy_section: a.spy_section, offer_id: a.offer_id ?? null, demand_id: a.demand_id ?? null, item_id: a.item_id ?? null, spy_id: a.spy_id ?? null, spy_offer_id: a.spy_offer_id ?? null, path: `${ctx.userId}/${crypto.randomUUID()}.${extOf(name)}`, uploaded_by: ctx.userId };
+  return get(ctx.db.from('files').insert(row).select('id,path,mime_type').single());
+}
+async function finishFile(ctx: Ctx, fileId: string) {
+  const f = await one(ctx.db.from('files').select('*').eq('id', fileId), 'Arquivo');
+  const there = await ctx.db.storage.from(BUCKET).createSignedUrl(f.path, 60);
+  if (there.error) throw new ToolError('O envio do arquivo ainda não terminou.');
+  const version = f.purpose === 'final' && f.item_id ? await get(ctx.db.rpc('append_creative_version', { target_item: f.item_id, target_file: f.id })) : null;
+  return { arquivo_id: f.id, nome: f.name, ...(version ? { versao_id: version } : {}) };
+}
+async function storeFile(ctx: Ctx, a: any, name: string, bytes: Uint8Array) {
+  const saved = await registerFile(ctx, a, name, bytes.length);
+  const up = await ctx.db.storage.from(BUCKET).upload(saved.path, bytes, { contentType: saved.mime_type, upsert: false });
+  if (up.error) { await ctx.db.from('files').delete().eq('id', saved.id); throw new ToolError(`Falha ao guardar o arquivo: ${up.error.message}`); }
+  return finishFile(ctx, saved.id);
+}
+const FILE_COLS = 'id,name,mime_type,size_bytes,purpose,offer_id,demand_id,item_id,spy_id,spy_offer_id,spy_section,uploaded_by,created_at';
+
+async function requireAdmin(ctx: Ctx) {
+  if (await get(ctx.db.rpc('has_role', { _user_id: ctx.userId, _role: 'admin' })) !== true) throw new ToolError('Apenas administradores podem fazer isso.');
+}
+async function sendInvite(ctx: Ctx, email: string) {
+  const r = await (await ctx.admin()).auth.admin.inviteUserByEmail(email, { redirectTo: `${ctx.origin}/reset-password` });
+  return r.error as { message: string } | null;
+}
+
+const offerFields = {
+  name: str('Nome da oferta'), product_name: str('Produto'), niche: str('Nicho'), country: str('País'), language: str('Idioma'),
+  currency: z.enum(currencies), sale_price: z.number().min(0).describe('Preço de venda'), product_type: z.enum(['digital', 'physical']),
+  payment_model: str('Modelo de pagamento'), sales_url: str('Link da página de vendas'), checkout_url: str('Link do checkout'), whatsapp_url: str('Link do WhatsApp'),
+  start_date: day('Data de início; vazio limpa'), responsible_id: str('ID do responsável (listar_equipe); vazio limpa'),
+  description: str('Descrição'), notes: str('Observações'), status: z.enum(offerStatuses),
+};
+const itemFields = {
+  name: str('Nome do criativo'), assigned_to: str('ID do editor responsável (precisa ter a função editor); vazio deixa sem responsável'), hook: str('Gancho'), copy: str('Copy completa'),
+  instructions: str('Instruções de edição'), format: str('Formato, ex.: 9:16'), language: str('Idioma'), due_date: day('Prazo; vazio limpa'),
+};
+const spyOfferFields = {
+  name: str('Nome'), product: str('Produto'), niche: str('Nicho'), country: str('País'), language: str('Idioma'), library_url: str('Link da biblioteca de anúncios'),
+  sales_url: str('Link da página de vendas'), whatsapp_url: str('Link do WhatsApp'), notes: str('Observações'), archived: z.boolean(),
+};
+const spyAdFields = {
+  name: str('Nome do anúncio'), platform: str('Plataforma, ex.: Facebook, TikTok'), original_url: str('Link do anúncio'), library_url: str('Link na biblioteca de anúncios'), copy: str('Copy'), hook: str('Gancho'), cta: str('Chamada para ação'),
+  country: str('País'), language: str('Idioma'), niche: str('Nicho'), product: str('Produto'), offer_id: z.uuid().nullable().describe('Oferta operacional ligada'), spy_offer_id: z.uuid().nullable().describe('Oferta SPY a que pertence'),
+  captured_at: day('Data da captura'), notes: str('Observações'), tags: z.array(z.string()).describe('Etiquetas'), archived: z.boolean(),
+};
+const pubFields = {
+  version_id: id('da versão aprovada do criativo'), ad_id: str('ID do anúncio na plataforma'), ad_url: str('Link do anúncio'), campaign: str('Campanha'), ad_set: str('Conjunto de anúncios'),
+  published_at: day('Data da publicação'), status: z.enum(['Publicado', 'Pausado', 'Encerrado']),
+};
+const perfFields = {
+  offer_id: id('da oferta'), item_id: z.uuid().nullable().describe('Criativo; null lança na oferta inteira'), date: day('Dia do resultado'), currency: z.enum(currencies),
+  ad_spend: z.number().min(0).describe('Gasto com anúncios'), revenue: z.number().min(0).describe('Receita'), orders: z.int().min(0).describe('Pedidos'), leads: z.int().min(0),
+  product_cost: z.number().min(0), delivery_cost: z.number().min(0), payment_fees: z.number().min(0), other_cost: z.number().min(0),
+  conversion_currency: z.enum(currencies).nullable().describe('Moeda de conversão (junto com a taxa)'), conversion_rate: z.number().positive().nullable(), archived: z.boolean().describe('true tira o lançamento dos resultados'),
+};
+const partial = (shape: any) => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, (v as z.ZodType).optional()])) as any;
+
+const T = (name: string, title: string, kind: Tool['kind'], description: string, shape: any, run: Tool['run'], external = false): Tool =>
+  ({ name, title, kind, description, input: z.strictObject(shape), run, external });
+
+export const tools: Tool[] = [
+  // ---------- Consultas ----------
+  T('resumo_geral', 'Resumo da operação', 'read', 'Visão geral: ofertas e criativos por status, demandas abertas, atrasos, fila de aprovação e de publicação, ofertas SPY e quem está conectado.', {}, async (_a, { db, userId }) => {
+    const [offers, demands, items, spy, me, mine, pubs, versions] = await Promise.all([
+      get(db.from('offers').select('status').eq('archived', false)), get(db.from('demands').select('id').eq('archived', false)),
+      get(db.from('demand_items').select('id,name,status,due_date,demand_id')), get(db.from('spy_offers').select('status,operational_offer_id').eq('archived', false)),
+      get(db.from('profiles').select('display_name').eq('id', userId).single()), get(db.from('user_roles').select('role').eq('user_id', userId)),
+      get(db.from('publications').select('version_id')), get(db.from('creative_versions').select('id,item_id')),
+    ]);
+    const open = new Set(demands.map((d: any) => d.id));
+    const active = items.filter((i: any) => open.has(i.demand_id));
+    const count = (rows: any[]) => rows.reduce((o, r) => ({ ...o, [r.status]: (o[r.status] ?? 0) + 1 }), {} as Record<string, number>);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const published = new Set(versions.filter((v: any) => pubs.some((p: any) => p.version_id === v.id)).map((v: any) => v.item_id));
+    return {
+      conectado_como: me.display_name, funcoes: mine.map((r: any) => r.role), ofertas: { total: offers.length, por_status: count(offers) }, demandas_abertas: demands.length,
+      criativos: { total: active.length, por_status: count(active), atrasados: active.filter((i: any) => i.due_date && i.due_date < today && !['Aprovado', 'Cancelado'].includes(i.status)).map((i: any) => ({ id: i.id, nome: i.name, prazo: i.due_date })) },
+      aguardando_aprovacao: active.filter((i: any) => i.status === 'Aguardando aprovação').length, aprovados_sem_publicar: active.filter((i: any) => i.status === 'Aprovado' && !published.has(i.id)).length,
+      ofertas_spy: spy.filter((s: any) => !s.operational_offer_id).length,
+    };
+  }),
+  T('listar_ofertas', 'Listar ofertas', 'read', 'Lista as ofertas operacionais.', { busca: str('Trecho do nome, produto ou nicho').optional(), status: z.enum(offerStatuses).optional(), arquivadas: archived, limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('offers').select('id,name,product_name,niche,country,language,currency,sale_price,status,responsible_id,start_date,archived,created_at', { count: 'exact' }).eq('archived', a.arquivadas);
+    if (a.status) q = q.eq('status', a.status);
+    if (a.busca) { const s = search(a.busca); q = q.or(`name.ilike.${s},product_name.ilike.${s},niche.ilike.${s}`); }
+    const r = await range(q.order('created_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, ofertas: r.data };
+  }),
+  T('obter_oferta', 'Ver uma oferta', 'read', 'Todos os dados de uma oferta, com demandas, criativos, arquivos e pesquisa SPY de origem.', { id: id('da oferta') }, async (a, { db }) => {
+    const offer = await one(db.from('offers').select('*').eq('id', a.id), 'Oferta');
+    const demands = await get(db.from('demands').select('id,title,kind,priority,due_date,archived,demand_items(id,name,status,performance_status,assigned_to,due_date)').eq('offer_id', a.id).order('created_at', { ascending: false }));
+    const [files, spy, ads] = await Promise.all([get(db.from('files').select(FILE_COLS).eq('offer_id', a.id)), get(db.from('spy_offers').select('id,name').eq('operational_offer_id', a.id)), get(db.from('spy_references').select('id,name,platform').eq('offer_id', a.id))]);
+    return { oferta: offer, demandas: demands.map((d: any) => ({ ...d, progresso: batchProgress(d.demand_items) })), arquivos: files, oferta_spy_de_origem: spy, anuncios_spy: ads };
+  }),
+  T('listar_demandas', 'Listar demandas', 'read', 'Lista as demandas de produção com o progresso dos criativos.', { offer_id: id('da oferta').optional(), busca: str('Trecho do título').optional(), prioridade: z.enum(priorities).optional(), arquivadas: archived, limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('demands').select('id,title,offer_id,kind,priority,due_date,archived,created_at,demand_items(status)', { count: 'exact' }).eq('archived', a.arquivadas);
+    if (a.offer_id) q = q.eq('offer_id', a.offer_id);
+    if (a.prioridade) q = q.eq('priority', a.prioridade);
+    if (a.busca) q = q.ilike('title', search(a.busca));
+    const r = await range(q.order('created_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, demandas: r.data.map(({ demand_items, ...d }: any) => ({ ...d, criativos: demand_items.length, progresso: batchProgress(demand_items) })) };
+  }),
+  T('obter_demanda', 'Ver uma demanda', 'read', 'Dados de uma demanda com todos os criativos e arquivos.', { id: id('da demanda') }, async (a, { db }) => {
+    const d = await one(db.from('demands').select('*,demand_items(*)').eq('id', a.id), 'Demanda');
+    return { demanda: d, progresso: batchProgress(d.demand_items), arquivos: await get(db.from('files').select(FILE_COLS).eq('demand_id', a.id)) };
+  }),
+  T('listar_criativos', 'Listar criativos', 'read', 'Lista os criativos (itens das demandas). Use status "Aguardando aprovação" para a fila de revisão e "Aprovado" para a de publicação.', { offer_id: id('da oferta').optional(), demand_id: id('da demanda').optional(), status: z.enum(itemStatuses).optional(), performance_status: z.enum(perf).optional(), assigned_to: id('do editor').optional(), busca: str('Trecho do nome').optional(), limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('demand_items').select('id,name,item_number,status,performance_status,assigned_to,format,language,due_date,demand_id,demands!inner(title,offer_id)', { count: 'exact' });
+    if (a.offer_id) q = q.eq('demands.offer_id', a.offer_id);
+    for (const k of ['demand_id', 'status', 'performance_status', 'assigned_to']) if (a[k]) q = q.eq(k, a[k]);
+    if (a.busca) q = q.ilike('name', search(a.busca));
+    const r = await range(q.order('created_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, criativos: r.data };
+  }),
+  T('obter_criativo', 'Ver um criativo', 'read', 'Copy, instruções, versões, revisões, comentários, arquivos e publicações de um criativo.', { id: id('do criativo') }, async (a, { db }) => {
+    const item = await one(db.from('demand_items').select('*,demands(title,offer_id,briefing)').eq('id', a.id), 'Criativo');
+    const versions = await get(db.from('creative_versions').select('*').eq('item_id', a.id).order('version', { ascending: false }));
+    const vids = versions.map((v: any) => v.id);
+    const [comments, files, reviews, pubs] = await Promise.all([get(db.from('item_comments').select('*').eq('item_id', a.id).order('created_at')), get(db.from('files').select(FILE_COLS).eq('item_id', a.id)), vids.length ? get(db.from('creative_reviews').select('*').in('version_id', vids).order('created_at', { ascending: false })) : [], vids.length ? get(db.from('publications').select('*').in('version_id', vids)) : []]);
+    return { criativo: item, versoes: versions, revisoes: reviews, comentarios: comments, arquivos: files, publicacoes: pubs };
+  }),
+  T('listar_ofertas_spy', 'Listar ofertas SPY', 'read', 'Lista as ofertas pesquisadas na Central de SPY. Por padrão, esconde as que já viraram oferta operacional.', { busca: str('Trecho do nome, produto ou nicho').optional(), status: z.enum(offerStatuses).optional(), incluir_promovidas: z.boolean().default(false), arquivadas: archived, limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('spy_offers').select('*', { count: 'exact' }).eq('archived', a.arquivadas);
+    if (!a.incluir_promovidas) q = q.is('operational_offer_id', null);
+    if (a.status) q = q.eq('status', a.status);
+    if (a.busca) { const s = search(a.busca); q = q.or(`name.ilike.${s},product.ilike.${s},niche.ilike.${s}`); }
+    const r = await range(q.order('created_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, ofertas_spy: r.data };
+  }),
+  T('obter_oferta_spy', 'Ver uma oferta SPY', 'read', 'Dados de uma oferta SPY com anúncios, arquivos e transcrições.', { id: id('da oferta SPY') }, async (a, { db }) => {
+    const offer = await one(db.from('spy_offers').select('*').eq('id', a.id), 'Oferta SPY');
+    const [ads, files] = await Promise.all([get(db.from('spy_references').select('*').eq('spy_offer_id', a.id).order('captured_at', { ascending: false })), get(db.from('files').select(FILE_COLS).eq('spy_offer_id', a.id))]);
+    const adFiles = ads.length ? await get(db.from('files').select(FILE_COLS).in('spy_id', ads.map((x: any) => x.id))) : [];
+    const texts = adFiles.length ? await get(db.from('spy_transcriptions').select('file_id,status,text,error').in('file_id', adFiles.map((f: any) => f.id))) : [];
+    return { oferta_spy: offer, anuncios: ads, arquivos: files, arquivos_dos_anuncios: adFiles, transcricoes: texts };
+  }),
+  T('listar_anuncios_spy', 'Listar anúncios SPY', 'read', 'Lista os anúncios salvos na Central de SPY.', { spy_offer_id: id('da oferta SPY').optional(), offer_id: id('da oferta operacional').optional(), busca: str('Trecho do nome, gancho ou copy').optional(), so_favoritos: z.boolean().default(false), arquivados: archived, limite: limit, pagina: page }, async (a, { db, userId }) => {
+    const fav = new Set((await get(db.from('spy_favorites').select('reference_id').eq('user_id', userId))).map((f: any) => f.reference_id));
+    let q = db.from('spy_references').select('*', { count: 'exact' }).eq('archived', a.arquivados);
+    if (a.spy_offer_id) q = q.eq('spy_offer_id', a.spy_offer_id);
+    if (a.offer_id) q = q.eq('offer_id', a.offer_id);
+    if (a.so_favoritos) q = q.in('id', [...fav]);
+    if (a.busca) { const s = search(a.busca); q = q.or(`name.ilike.${s},hook.ilike.${s},copy.ilike.${s}`); }
+    const r = await range(q.order('captured_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, anuncios: r.data.map((x: any) => ({ ...x, favorito: fav.has(x.id) })) };
+  }),
+  T('listar_publicacoes', 'Listar publicações', 'read', 'Anúncios publicados, com campanha e status.', { status: z.enum(['Publicado', 'Pausado', 'Encerrado']).optional(), limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('publications').select('*,creative_versions(version,item_id,demand_items(name))', { count: 'exact' });
+    if (a.status) q = q.eq('status', a.status);
+    const r = await range(q.order('published_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, publicacoes: r.data };
+  }),
+  T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA e CPL, na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
+    let q = db.from('performance_daily').select('*').eq('archived', false);
+    if (a.offer_id) q = q.eq('offer_id', a.offer_id);
+    if (a.item_id) q = q.eq('item_id', a.item_id);
+    if (a.data_inicio) q = q.gte('date', a.data_inicio);
+    if (a.data_fim) q = q.lte('date', a.data_fim);
+    const rows: any[] = [];
+    for (let from = 0; ; from += 1000) { const part = await get(q.order('date', { ascending: false }).range(from, from + 999)); rows.push(...part); if (part.length < 1000) break; }
+    const { count, ...totals } = financialMetrics(rows, a.moeda);
+    return { moeda: a.moeda, totais: totals, lancamentos_somados: count, lancamentos_em_outra_moeda: rows.length - count, lancamentos: rows.slice(0, 200), lista_cortada: rows.length > 200 };
+  }),
+  T('listar_equipe', 'Listar equipe', 'read', 'Pessoas, funções e convites pendentes. Use os IDs como responsável ou editor.', {}, async (_a, { db }) => {
+    const [people, r, invites] = await Promise.all([get(db.from('profiles').select('id,display_name,created_at').order('display_name')), get(db.from('user_roles').select('user_id,role')), get(db.from('team_invitations').select('id,email,display_name,roles,created_at').is('accepted_at', null))]);
+    return { pessoas: people.map((p: any) => ({ ...p, funcoes: r.filter((x: any) => x.user_id === p.id).map((x: any) => x.role) })), convites_pendentes: invites };
+  }),
+  T('listar_arquivos', 'Listar arquivos', 'read', 'Arquivos anexados, filtrando pelo destino.', { offer_id: target.offer_id, demand_id: target.demand_id, item_id: target.item_id, spy_id: target.spy_id, spy_offer_id: target.spy_offer_id, limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('files').select(FILE_COLS, { count: 'exact' });
+    for (const k of ['offer_id', 'demand_id', 'item_id', 'spy_id', 'spy_offer_id']) if (a[k]) q = q.eq(k, a[k]);
+    const r = await range(q.order('created_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, arquivos: r.data };
+  }),
+  T('link_arquivo', 'Link de um arquivo', 'read', 'Gera um link temporário (10 minutos) para ver ou baixar um arquivo privado.', { id: id('do arquivo'), baixar: z.boolean().default(false) }, async (a, { db }) => {
+    const f = await one(db.from('files').select('path,name').eq('id', a.id), 'Arquivo');
+    const r = await db.storage.from(BUCKET).createSignedUrl(f.path, 600, { download: a.baixar ? f.name : false });
+    if (r.error) throw new ToolError(r.error.message);
+    return { nome: f.name, link: r.data.signedUrl, expira_em_segundos: 600 };
+  }),
+  T('listar_notificacoes', 'Listar notificações', 'read', 'Notificações do usuário conectado.', { so_nao_lidas: z.boolean().default(false), limite: limit }, async (a, { db, userId }) => {
+    await get(db.rpc('refresh_deadline_notifications'));
+    let q = db.from('notifications').select('id,title,body,item_id,read_at,created_at').eq('user_id', userId);
+    if (a.so_nao_lidas) q = q.is('read_at', null);
+    return { notificacoes: await get(q.order('created_at', { ascending: false }).limit(a.limite)) };
+  }),
+  T('historico_atividade', 'Histórico de atividade', 'read', 'Últimas mudanças no sistema e últimas ações feitas pelo MCP.', { limite: limit }, async (a, { db }) => {
+    const [activity, mcp] = await Promise.all([get(db.from('activity_log').select('*').order('created_at', { ascending: false }).limit(a.limite)), get(db.from('mcp_logs').select('tool,args,ok,error,created_at').order('created_at', { ascending: false }).limit(a.limite))]);
+    return { sistema: activity, mcp };
+  }),
+
+  // ---------- Ofertas ----------
+  T('criar_oferta', 'Criar oferta', 'write', 'Cria uma oferta operacional. Padrão: Brasil, Português, BRL, digital, status Ideia.', { ...partial(offerFields), name: offerFields.name }, async (a, { db, userId }) => {
+    const { id: _id, ...v } = offerSchema.parse({ country: 'Brasil', language: 'Português', currency: 'BRL', sale_price: 0, product_type: 'digital', status: 'Ideia', ...a });
+    return { oferta: await get(db.from('offers').insert({ ...orNull(v, ['start_date', 'responsible_id']), created_by: userId }).select('*').single()) };
+  }),
+  T('editar_oferta', 'Editar oferta', 'write', 'Altera os campos enviados de uma oferta. archived arquiva ou restaura.', { id: id('da oferta'), ...partial(offerFields), archived: z.boolean().optional() }, async (a, { db }) => {
+    const row = await one(db.from('offers').select('*').eq('id', a.id), 'Oferta');
+    const { id: _id, ...v } = offerSchema.parse(merge(row, a, ['start_date', 'responsible_id']));
+    return { oferta: await get(db.from('offers').update({ ...orNull(v, ['start_date', 'responsible_id']), archived: a.archived ?? row.archived }).eq('id', a.id).select('*').single()) };
+  }),
+  T('excluir_oferta', 'Excluir oferta', 'delete', 'Exclui DEFINITIVAMENTE a oferta com demandas, criativos, publicações, resultados e arquivos. Para só esconder, use editar_oferta com archived: true.', { id: id('da oferta'), confirmation_name: str('Nome exato da oferta') }, async (a, ctx) =>
+    removeFiles(ctx, await get(ctx.db.rpc('delete_operational_offer', { target_offer: a.id, confirmation_name: a.confirmation_name })))),
+
+  // ---------- Demandas e criativos ----------
+  T('criar_demanda', 'Criar demanda', 'write', 'Cria uma demanda com 1 a 100 criativos. individual = um criativo; batch = lote.', { title: str('Título'), offer_id: id('da oferta'), kind: z.enum(['individual', 'batch']).optional().describe('Se faltar, é escolhido pela quantidade'), briefing: str('Briefing').optional(), priority: z.enum(priorities).default('Média'), due_date: day('Prazo').optional(), items: z.array(z.strictObject({ ...partial(itemFields), name: itemFields.name })).min(1).max(100) }, async (a, { db }) => {
+    const payload = demandSchema.parse({ ...a, kind: a.kind ?? (a.items.length > 1 ? 'batch' : 'individual') });
+    const demand = await get<string>(db.rpc('create_demand', { payload }));
+    return { demanda: await get(db.from('demands').select('*,demand_items(id,name,item_number,status,assigned_to)').eq('id', demand).single()) };
+  }),
+  T('editar_demanda', 'Editar demanda', 'write', 'Altera título, briefing, prioridade ou prazo. archived arquiva ou restaura.', { id: id('da demanda'), title: z.string().trim().min(1).max(200).optional(), briefing: z.string().max(10000).optional(), priority: z.enum(priorities).optional(), due_date: day('Prazo; vazio limpa').optional(), archived: z.boolean().optional() }, async (a, { db }) => {
+    const { id: demand, ...v } = a;
+    if (!Object.keys(v).length) throw new ToolError('Envie ao menos um campo para mudar.');
+    if (v.due_date !== undefined) v.due_date = v.due_date || null;
+    return { demanda: await one(db.from('demands').update(v).eq('id', demand).select('*'), 'Demanda') };
+  }),
+  T('excluir_demanda', 'Excluir demanda', 'delete', 'Exclui DEFINITIVAMENTE a demanda com criativos, versões e arquivos.', { id: id('da demanda'), confirmation_name: str('Título exato da demanda') }, async (a, ctx) =>
+    removeFiles(ctx, await get(ctx.db.rpc('delete_demand', { target_demand: a.id, confirmation_name: a.confirmation_name })))),
+  T('adicionar_criativo', 'Adicionar criativo', 'write', 'Adiciona um criativo a uma demanda do tipo lote (batch).', { demand_id: id('da demanda'), ...partial(itemFields), name: itemFields.name }, async (a, { db }) => {
+    const d = await one(db.from('demands').select('kind').eq('id', a.demand_id), 'Demanda');
+    if (d.kind !== 'batch') throw new ToolError('Só demandas do tipo lote aceitam mais criativos. Crie outra demanda.');
+    const last = await get(db.from('demand_items').select('item_number').eq('demand_id', a.demand_id).order('item_number', { ascending: false }).limit(1).maybeSingle());
+    const v = orNull(itemSchema.parse(a), ['assigned_to', 'due_date']);
+    return { criativo: await get(db.from('demand_items').insert({ ...v, demand_id: a.demand_id, item_number: (last?.item_number ?? 0) + 1 }).select('*').single()) };
+  }),
+  T('editar_criativo', 'Editar criativo', 'write', 'Altera nome, editor, gancho, copy, instruções, formato, idioma ou prazo.', { id: id('do criativo'), ...partial(itemFields) }, async (a, { db }) => {
+    const row = await one(db.from('demand_items').select('*').eq('id', a.id), 'Criativo');
+    const v = orNull(itemSchema.parse(merge(row, a, ['assigned_to', 'due_date'])), ['assigned_to', 'due_date']);
+    return { criativo: await get(db.from('demand_items').update(v).eq('id', a.id).select('*').single()) };
+  }),
+  T('mudar_status_criativo', 'Mudar status do criativo', 'write', 'Muda a etapa de produção. Para aprovar ou pedir ajustes, use revisar_criativo.', { id: id('do criativo'), status: z.enum(itemStatuses) }, async (a, { db }) =>
+    ({ criativo: await one(db.from('demand_items').update({ status: a.status }).eq('id', a.id).select('id,name,status'), 'Criativo') })),
+  T('classificar_criativo', 'Classificar resultado do criativo', 'write', 'Marca o resultado do teste: Em teste, Vencedor, Perdedor, Pausado.', { id: id('do criativo'), performance_status: z.enum(perf) }, async (a, { db }) =>
+    ({ criativo: await one(db.from('demand_items').update({ performance_status: a.performance_status }).eq('id', a.id).select('id,name,performance_status'), 'Criativo') })),
+  T('comentar_criativo', 'Comentar no criativo', 'write', 'Adiciona um comentário ao criativo.', { item_id: id('do criativo'), body: z.string().trim().min(1).max(3000).describe('Comentário') }, async (a, { db, userId }) =>
+    ({ comentario: await get(db.from('item_comments').insert({ ...a, author_id: userId }).select('*').single()) })),
+  T('revisar_criativo', 'Aprovar ou pedir ajustes', 'write', 'Revisa uma versão final enviada. Ajustes exigem explicação em notes. O editor é avisado.', { version_id: id('da versão (obter_criativo)'), decision: z.enum(['Aprovado', 'Ajustes solicitados']), notes: z.string().default('').describe('Observações') }, async (a, { db }) => {
+    const v = reviewSchema.parse(a);
+    await get(db.rpc('review_creative', { target_version: v.version_id, verdict: v.decision, observation: v.notes }));
+    return { versao_id: v.version_id, decisao: v.decision };
+  }),
+  T('excluir_criativo', 'Excluir criativo', 'delete', 'Exclui DEFINITIVAMENTE um criativo com versões, revisões, publicações, resultados e arquivos.', { id: id('do criativo'), confirmation_name: str('Nome exato do criativo') }, async (a, ctx) =>
+    removeFiles(ctx, await get(ctx.db.rpc('delete_offer_creative', { target_item: a.id, confirmation_name: a.confirmation_name })))),
+  T('excluir_versao', 'Excluir versão', 'delete', 'Exclui DEFINITIVAMENTE uma versão final de um criativo.', { id: id('da versão') }, async (a, ctx) => removeFiles(ctx, await get(ctx.db.rpc('delete_creative_version', { target_version: a.id })))),
+
+  // ---------- SPY ----------
+  T('criar_oferta_spy', 'Criar oferta SPY', 'write', 'Cadastra uma oferta pesquisada na Central de SPY.', { ...partial(spyOfferFields), name: spyOfferFields.name }, async (a, { db, userId }) => {
+    const { id: _id, ...v } = spyOfferSchema.parse(a);
+    return { oferta_spy: await get(db.from('spy_offers').insert({ ...v, created_by: userId }).select('*').single()) };
+  }),
+  T('editar_oferta_spy', 'Editar oferta SPY', 'write', 'Altera os campos enviados. Para o status, use mudar_status_oferta_spy.', { id: id('da oferta SPY'), ...partial(spyOfferFields) }, async (a, { db }) => {
+    const row = await one(db.from('spy_offers').select('*').eq('id', a.id), 'Oferta SPY');
+    const { id: _id, status: _status, ...v } = spyOfferSchema.parse(merge(row, a));
+    return { oferta_spy: await get(db.from('spy_offers').update(v).eq('id', a.id).select('*').single()) };
+  }),
+  T('mudar_status_oferta_spy', 'Mudar status da oferta SPY', 'write', 'Muda o status da pesquisa. "Em teste" transforma a pesquisa em oferta operacional e leva os anúncios junto.', { id: id('da oferta SPY'), status: z.enum(offerStatuses) }, async (a, { db }) =>
+    ({ id: a.id, status: a.status, oferta_operacional_id: await get(db.rpc('set_spy_offer_status', { target_spy: a.id, new_status: a.status })) })),
+  T('excluir_oferta_spy', 'Excluir oferta SPY', 'delete', 'Exclui DEFINITIVAMENTE uma oferta SPY com anúncios, transcrições e arquivos.', { id: id('da oferta SPY'), confirmation_name: str('Nome exato da oferta SPY') }, async (a, ctx) =>
+    removeFiles(ctx, await get(ctx.db.rpc('delete_spy_offer', { target_spy_offer: a.id, confirmation_name: a.confirmation_name })))),
+  T('criar_anuncio_spy', 'Salvar anúncio SPY', 'write', 'Salva um anúncio pesquisado. O vídeo entra depois, com enviar_arquivo e spy_id.', { ...partial(spyAdFields), name: spyAdFields.name }, async (a, { db }) => {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const { id: _id, ...v } = spySchema.parse({ platform: '', original_url: '', library_url: '', copy: '', hook: '', cta: '', country: '', language: 'Português', niche: '', product: '', offer_id: null, spy_offer_id: null, captured_at: today, notes: '', tags: [], ...a });
+    return { anuncio: await get(db.from('spy_references').insert(v).select('*').single()) };
+  }),
+  T('editar_anuncio_spy', 'Editar anúncio SPY', 'write', 'Altera os campos enviados de um anúncio SPY. archived arquiva ou restaura.', { id: id('do anúncio SPY'), ...partial(spyAdFields) }, async (a, { db }) => {
+    const row = await one(db.from('spy_references').select('*').eq('id', a.id), 'Anúncio SPY');
+    const { id: _id, ...v } = spySchema.parse(merge(row, a));
+    return { anuncio: await get(db.from('spy_references').update(v).eq('id', a.id).select('*').single()) };
+  }),
+  T('favoritar_anuncio_spy', 'Favoritar anúncio SPY', 'write', 'Marca ou desmarca um anúncio como favorito.', { id: id('do anúncio SPY'), favorito: z.boolean() }, async (a, { db, userId }) => {
+    await get(a.favorito ? db.from('spy_favorites').upsert({ reference_id: a.id, user_id: userId }, { ignoreDuplicates: true }) : db.from('spy_favorites').delete().eq('reference_id', a.id).eq('user_id', userId));
+    return { id: a.id, favorito: a.favorito };
+  }),
+  T('criar_demanda_de_spy', 'Criar demanda a partir do SPY', 'write', 'Transforma anúncios SPY em criativos de uma demanda nova, ou de uma existente.', { spy_ids: z.array(z.uuid()).min(1).max(100), offer_id: id('da oferta operacional'), title: z.string().trim().min(1).max(200).describe('Título da demanda'), editor_id: id('do editor').optional(), existing_demand_id: id('de uma demanda existente').optional() }, async (a, { db }) =>
+    ({ demanda_id: await get(db.rpc('create_from_spy', { reference_ids: a.spy_ids, target_offer: a.offer_id, demand_title: a.title, ...(a.editor_id ? { target_editor: a.editor_id } : {}), ...(a.existing_demand_id ? { existing_demand: a.existing_demand_id } : {}) })) })),
+  T('gerar_capa_spy', 'Gerar capa com IA', 'write', 'Gera uma capa com IA para a oferta SPY e salva. GASTA crédito da OpenAI. Pode levar mais de 1 minuto.', { spy_offer_id: id('da oferta SPY') }, async (a, ctx) => {
+    const offer = await one(ctx.db.from('spy_offers').select('name').eq('id', a.spy_offer_id), 'Oferta SPY');
+    const r = await fetch(`${ctx.origin}/api/spy-cover/${a.spy_offer_id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.token}` }, body: JSON.stringify({ stream: false }) });
+    const body = await r.json().catch(() => null) as any;
+    const b64 = body?.data?.[0]?.b64_json;
+    if (!r.ok || !b64) throw new ToolError(body?.message || 'A IA não retornou uma imagem.');
+    const slug = offer.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 80);
+    return storeFile(ctx, { spy_offer_id: a.spy_offer_id, spy_section: 'cover', purpose: 'reference' }, `capa-${slug}.png`, new Uint8Array(Buffer.from(b64, 'base64')));
+  }, true),
+  T('transcrever_anuncio', 'Transcrever vídeo', 'write', 'Transcreve o vídeo (até 20 MB) de um anúncio SPY e salva o texto. GASTA crédito da OpenAI, menos quando já foi transcrito.', { file_id: id('do arquivo de vídeo do anúncio') }, async (a, ctx) => {
+    const r = await fetch(`${ctx.origin}/api/spy-transcription/${a.file_id}`, { method: 'POST', headers: { Authorization: `Bearer ${ctx.token}` } });
+    const raw = await r.text();
+    if (!r.ok) { let m = ''; try { m = JSON.parse(raw).message; } catch { /* texto puro */ } throw new ToolError(m || 'Não foi possível transcrever o vídeo.'); }
+    const t = await one(ctx.db.from('spy_transcriptions').select('status,text,error').eq('file_id', a.file_id), 'Transcrição');
+    if (t.status !== 'completed') throw new ToolError(t.error || 'A transcrição não terminou.');
+    return { arquivo_id: a.file_id, texto: t.text };
+  }, true),
+
+  // ---------- Publicação e performance ----------
+  T('criar_publicacao', 'Registrar publicação', 'write', 'Registra no sistema o anúncio publicado de uma versão aprovada. Não publica na plataforma de anúncios.', { ...partial(pubFields), version_id: pubFields.version_id, ad_id: pubFields.ad_id, campaign: pubFields.campaign, published_at: pubFields.published_at }, async (a, { db }) => {
+    const { id: _id, ...v } = publicationSchema.parse({ ad_url: '', ad_set: '', status: 'Publicado', ...a });
+    return { publicacao: await get(db.from('publications').insert(v).select('*').single()) };
+  }),
+  T('editar_publicacao', 'Editar publicação', 'write', 'Altera os campos enviados de uma publicação, inclusive o status.', { id: id('da publicação'), ...partial(pubFields) }, async (a, { db }) => {
+    const row = await one(db.from('publications').select('*').eq('id', a.id), 'Publicação');
+    const { id: _id, ...v } = publicationSchema.parse(merge(row, a));
+    return { publicacao: await get(db.from('publications').update(v).eq('id', a.id).select('*').single()) };
+  }),
+  T('lancar_performance', 'Lançar resultado', 'write', 'Lança o resultado de um dia para uma oferta ou um criativo.', { ...partial(perfFields), offer_id: perfFields.offer_id, date: perfFields.date, currency: perfFields.currency }, async (a, { db }) => savePerformance(db, { item_id: null, ad_spend: 0, revenue: 0, orders: 0, leads: 0, product_cost: 0, delivery_cost: 0, payment_fees: 0, other_cost: 0, conversion_currency: null, conversion_rate: null, ...a })),
+  T('editar_performance', 'Editar resultado', 'write', 'Altera um lançamento. archived: true tira dos resultados.', { id: id('do lançamento'), ...partial(perfFields) }, async (a, { db }) => savePerformance(db, merge(await one(db.from('performance_daily').select('*').eq('id', a.id), 'Lançamento'), a))),
+
+  // ---------- Arquivos ----------
+  T('enviar_arquivo', 'Enviar arquivo', 'write', 'Guarda um arquivo a partir de um link https público (até 50 MB) ou de um texto. Formatos: MP4, MOV, JPG, PNG, WEBP, PDF, TXT, DOCX. Com purpose final e item_id, cria uma nova versão do criativo.', { ...target, url: z.url().optional().describe('Link direto do arquivo'), texto: z.string().max(200_000).optional().describe('Conteúdo para salvar como .txt'), nome: str('Nome com extensão, ex.: video.mp4').optional() }, async (a, ctx) => {
+    if (!!a.url === (a.texto !== undefined)) throw new ToolError('Envie url ou texto, um dos dois.');
+    if (a.texto !== undefined) return storeFile(ctx, a, `${(a.nome ?? 'texto').replace(/\.txt$/i, '')}.txt`, new TextEncoder().encode(a.texto));
+    const f = await downloadPublicFile(a.url);
+    let name = a.nome ?? f.name;
+    if (!MIME[extOf(name)]) { const ext = Object.entries(MIME).find(([, m]) => m === f.type)?.[0]; if (ext) name = `${name}.${ext}`; }
+    if (f.type === 'text/html') throw new ToolError('O link abre uma página, não um arquivo. Use o link direto de download.');
+    return storeFile(ctx, a, name, f.bytes);
+  }, true),
+  T('preparar_envio', 'Preparar envio de arquivo', 'write', 'Para enviar um arquivo que está com você: devolve um endereço temporário que aceita PUT com o conteúdo. Depois chame concluir_envio.', { ...target, nome: str('Nome com extensão'), tamanho_bytes: z.int().min(1).max(MAX_BYTES) }, async (a, ctx) => {
+    const saved = await registerFile(ctx, a, a.nome, a.tamanho_bytes);
+    const r = await ctx.db.storage.from(BUCKET).createSignedUploadUrl(saved.path);
+    if (r.error) { await ctx.db.from('files').delete().eq('id', saved.id); throw new ToolError(r.error.message); }
+    return { file_id: saved.id, metodo: 'PUT', endereco: r.data.signedUrl, content_type: saved.mime_type };
+  }),
+  T('concluir_envio', 'Concluir envio de arquivo', 'write', 'Confirma o arquivo enviado com preparar_envio e cria a versão, quando for final.', { file_id: id('devolvido por preparar_envio') }, async (a, ctx) => finishFile(ctx, a.file_id)),
+  T('excluir_arquivo', 'Excluir arquivo', 'delete', 'Exclui DEFINITIVAMENTE um anexo. Versões finais saem com excluir_versao.', { id: id('do arquivo') }, async (a, ctx) => removeFiles(ctx, await get(ctx.db.rpc('delete_file', { target_file: a.id })))),
+
+  // ---------- Equipe e conta ----------
+  T('convidar_membro', 'Convidar para a equipe', 'write', 'Envia um convite por e-mail para entrar no sistema com as funções escolhidas. Confirme o e-mail com a pessoa antes.', { email: z.email(), display_name: str('Nome'), roles: z.array(z.enum(roles)).min(1).describe('admin, editor, spy e/ou traffic') }, async (a, ctx) => {
+    await requireAdmin(ctx);
+    const v = inviteSchema.parse({ ...a, origin: ctx.origin }); const email = v.email.toLowerCase(); const admin = await ctx.admin();
+    if ((await admin.from('team_invitations').insert({ email, display_name: v.display_name, roles: v.roles, invited_by: ctx.userId })).error) throw new ToolError('Este e-mail já possui um convite.');
+    if (await sendInvite(ctx, email)) { await admin.from('team_invitations').delete().eq('email', email).is('accepted_at', null); throw new ToolError('Não foi possível enviar o convite. Verifique o e-mail ou tente mais tarde.'); }
+    return { convidado: email, funcoes: v.roles };
+  }, true),
+  T('reenviar_convite', 'Reenviar convite', 'write', 'Reenvia o e-mail de um convite pendente.', { id: id('do convite (listar_equipe)') }, async (a, ctx) => {
+    await requireAdmin(ctx);
+    const i = await one(ctx.db.from('team_invitations').select('email,accepted_at').eq('id', a.id), 'Convite');
+    if (i.accepted_at) throw new ToolError('Este convite já foi aceito.');
+    if (await sendInvite(ctx, i.email)) throw new ToolError('Não foi possível reenviar o convite.');
+    return { reenviado: i.email };
+  }, true),
+  T('definir_funcoes', 'Definir funções de um membro', 'write', 'Troca TODAS as funções da pessoa pelas enviadas. Muda o que ela pode acessar.', { user_id: id('da pessoa'), roles: z.array(z.enum(roles)).min(1) }, async (a, { db }) => {
+    await get(db.rpc('set_member_roles', { target: a.user_id, new_roles: a.roles }));
+    return { user_id: a.user_id, funcoes: a.roles };
+  }),
+  T('marcar_notificacoes_lidas', 'Marcar notificações como lidas', 'write', 'Marca uma notificação, ou todas quando não há id.', { id: id('da notificação').optional() }, async (a, { db, userId }) => {
+    let q = db.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', userId).is('read_at', null);
+    if (a.id) q = q.eq('id', a.id);
+    return { marcadas: (await get(q.select('id'))).length };
+  }),
+  T('editar_perfil', 'Editar meu nome', 'write', 'Muda o nome de exibição do usuário conectado.', { display_name: z.string().trim().min(1).max(100) }, async (a, { db, userId }) =>
+    ({ perfil: await get(db.from('profiles').update(a).eq('id', userId).select('id,display_name').single()) })),
+];
+
+async function savePerformance(db: any, input: any) {
+  const { id: row, ...v } = performanceSchema.parse(input);
+  if (v.item_id) {
+    const i = await one(db.from('demand_items').select('demands!inner(offer_id)').eq('id', v.item_id), 'Criativo');
+    if (i.demands.offer_id !== v.offer_id) throw new ToolError('Criativo não pertence à oferta.');
+  }
+  return { lancamento: await get((row ? db.from('performance_daily').update(v).eq('id', row) : db.from('performance_daily').insert(v)).select('*').single()) };
+}

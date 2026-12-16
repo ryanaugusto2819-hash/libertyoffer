@@ -13,6 +13,11 @@ O branch `main` continua ligado ao Lovable, com o banco antigo.
 - `SUPABASE_SERVICE_ROLE_KEY`: convites da equipe e transcrições
 - `OPENAI_API_KEY`: capas e transcrições
 
+## MCP
+
+Servidor em `/api/mcp` (HTTP, JSON-RPC). Login: `Authorization: Bearer <chave>`, com a chave gerada em Configurações > MCP por um administrador.
+As ferramentas ficam em `src/lib/mcp/tools.server.ts` e rodam com a sessão do dono da chave, então valem as permissões do app. As ações de escrita ficam em `mcp_logs`.
+
 ## Desenvolvimento
 
 ```sh

@@ -416,6 +416,72 @@ export type Database = {
           },
         ]
       }
+      mcp_keys: {
+        Row: {
+          created_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          name: string
+          prefix: string
+          revoked_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          key_hash: string
+          last_used_at?: string | null
+          name: string
+          prefix: string
+          revoked_at?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          key_hash?: string
+          last_used_at?: string | null
+          name?: string
+          prefix?: string
+          revoked_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      mcp_logs: {
+        Row: {
+          args: Json
+          created_at: string
+          error: string | null
+          id: string
+          key_id: string | null
+          ok: boolean
+          tool: string
+          user_id: string | null
+        }
+        Insert: {
+          args?: Json
+          created_at?: string
+          error?: string | null
+          id?: string
+          key_id?: string | null
+          ok: boolean
+          tool: string
+          user_id?: string | null
+        }
+        Update: {
+          args?: Json
+          created_at?: string
+          error?: string | null
+          id?: string
+          key_id?: string | null
+          ok?: boolean
+          tool?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           body: string

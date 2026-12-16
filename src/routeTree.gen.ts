@@ -25,6 +25,7 @@ import { Route as AuthenticatedPerformanceRouteImport } from './routes/_authenti
 import { Route as AuthenticatedProducaoRouteImport } from './routes/_authenticated/producao'
 import { Route as AuthenticatedPublicacaoRouteImport } from './routes/_authenticated/publicacao'
 import { Route as AuthenticatedSpyRouteImport } from './routes/_authenticated/spy'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as AuthenticatedDemandasIndexRouteImport } from './routes/_authenticated/demandas.index'
 import { Route as AuthenticatedDemandasIdRouteImport } from './routes/_authenticated/demandas.$id'
 import { Route as AuthenticatedOfertasIndexRouteImport } from './routes/_authenticated/ofertas.index'
@@ -116,6 +117,11 @@ const AuthenticatedSpyRoute = AuthenticatedSpyRouteImport.update({
   path: '/spy',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedDemandasIndexRoute =
   AuthenticatedDemandasIndexRouteImport.update({
     id: '/',
@@ -175,6 +181,7 @@ export interface FileRoutesByFullPath {
   '/producao': typeof AuthenticatedProducaoRoute
   '/publicacao': typeof AuthenticatedPublicacaoRoute
   '/spy': typeof AuthenticatedSpyRouteWithChildren
+  '/api/mcp': typeof ApiMcpRoute
   '/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
@@ -197,6 +204,7 @@ export interface FileRoutesByTo {
   '/performance': typeof AuthenticatedPerformanceRoute
   '/producao': typeof AuthenticatedProducaoRoute
   '/publicacao': typeof AuthenticatedPublicacaoRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
@@ -224,6 +232,7 @@ export interface FileRoutesById {
   '/_authenticated/producao': typeof AuthenticatedProducaoRoute
   '/_authenticated/publicacao': typeof AuthenticatedPublicacaoRoute
   '/_authenticated/spy': typeof AuthenticatedSpyRouteWithChildren
+  '/api/mcp': typeof ApiMcpRoute
   '/_authenticated/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/_authenticated/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/_authenticated/spy/$id': typeof AuthenticatedSpyIdRoute
@@ -251,6 +260,7 @@ export interface FileRouteTypes {
     | '/producao'
     | '/publicacao'
     | '/spy'
+    | '/api/mcp'
     | '/demandas/$id'
     | '/ofertas/$id'
     | '/spy/$id'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/performance'
     | '/producao'
     | '/publicacao'
+    | '/api/mcp'
     | '/demandas/$id'
     | '/ofertas/$id'
     | '/spy/$id'
@@ -299,6 +310,7 @@ export interface FileRouteTypes {
     | '/_authenticated/producao'
     | '/_authenticated/publicacao'
     | '/_authenticated/spy'
+    | '/api/mcp'
     | '/_authenticated/demandas/$id'
     | '/_authenticated/ofertas/$id'
     | '/_authenticated/spy/$id'
@@ -314,6 +326,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   ApiSpyCoverIdRoute: typeof ApiSpyCoverIdRoute
   ApiSpyTranscriptionIdRoute: typeof ApiSpyTranscriptionIdRoute
 }
@@ -431,6 +444,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/spy'
       preLoaderRoute: typeof AuthenticatedSpyRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/demandas/': {
       id: '/_authenticated/demandas/'
@@ -570,6 +590,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiMcpRoute: ApiMcpRoute,
   ApiSpyCoverIdRoute: ApiSpyCoverIdRoute,
   ApiSpyTranscriptionIdRoute: ApiSpyTranscriptionIdRoute,
 }
