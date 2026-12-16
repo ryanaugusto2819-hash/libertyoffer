@@ -530,6 +530,12 @@ export type Database = {
           },
         ]
       }
+      ad_links: {
+        Row: { ad_id: string; has_spend: boolean; name: string; offer_id: string; updated_at: string }
+        Insert: { ad_id: string; has_spend?: boolean; name?: string; offer_id: string; updated_at?: string }
+        Update: { ad_id?: string; has_spend?: boolean; name?: string; offer_id?: string; updated_at?: string }
+        Relationships: []
+      }
       offers: {
         Row: {
           archived: boolean
@@ -553,6 +559,8 @@ export type Database = {
           start_date: string | null
           status: string
           whatsapp_url: string
+          leona_products: number[]
+          meta_campaigns: string[]
         }
         Insert: {
           archived?: boolean
@@ -576,6 +584,8 @@ export type Database = {
           start_date?: string | null
           status?: string
           whatsapp_url?: string
+          leona_products?: number[]
+          meta_campaigns?: string[]
         }
         Update: {
           archived?: boolean
@@ -599,6 +609,8 @@ export type Database = {
           start_date?: string | null
           status?: string
           whatsapp_url?: string
+          leona_products?: number[]
+          meta_campaigns?: string[]
         }
         Relationships: [
           {
@@ -637,6 +649,13 @@ export type Database = {
           payment_fees: number
           product_cost: number
           revenue: number
+          external_id: string | null
+          impressions: number | null
+          label: string | null
+          source: string
+          video_3s: number | null
+          video_p75: number | null
+          video_thruplay: number | null
         }
         Insert: {
           ad_spend?: number
@@ -657,6 +676,13 @@ export type Database = {
           payment_fees?: number
           product_cost?: number
           revenue?: number
+          external_id?: string | null
+          impressions?: number | null
+          label?: string | null
+          source?: string
+          video_3s?: number | null
+          video_p75?: number | null
+          video_thruplay?: number | null
         }
         Update: {
           ad_spend?: number
@@ -677,6 +703,13 @@ export type Database = {
           payment_fees?: number
           product_cost?: number
           revenue?: number
+          external_id?: string | null
+          impressions?: number | null
+          label?: string | null
+          source?: string
+          video_3s?: number | null
+          video_p75?: number | null
+          video_thruplay?: number | null
         }
         Relationships: [
           {

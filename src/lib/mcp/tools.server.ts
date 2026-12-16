@@ -1,7 +1,7 @@
 // Ferramentas do MCP. As gravações passam pelos mesmos esquemas e funções do banco que a tela usa.
 import * as z from 'zod/v4';
 import { demandSchema, inviteSchema, itemSchema, itemStatuses, offerSchema, offerStatuses, priorities, roles, validateFile, batchProgress } from '../dr-schemas';
-import { currencies, financialMetrics, performanceSchema, publicationSchema, reviewSchema, spyOfferSchema, spySchema } from '../operations-schemas';
+import { currencies, financialMetrics, markCovered, performanceSchema, publicationSchema, reviewSchema, spyOfferSchema, spySchema } from '../operations-schemas';
 import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
 import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
 
@@ -215,7 +215,7 @@ export const tools: Tool[] = [
     if (r.error) throw new ToolError(r.error.message);
     return { total: r.count, publicacoes: r.data };
   }),
-  T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA, CPL e taxa de conversão (conversion = vendas ÷ leads, em %), na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
+  T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA, CPL e taxa de conversão (conversion = vendas ÷ leads, em %), CPM, hook (3s ÷ impressões) e body (75% ÷ 3s). Custos (CPA, CPL, ROI, lucro) consideram só anúncios com gasto importado, na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
     let q = db.from('performance_daily').select('*').eq('archived', false);
     if (a.offer_id) q = q.eq('offer_id', a.offer_id);
     if (a.item_id) q = q.eq('item_id', a.item_id);
@@ -223,7 +223,7 @@ export const tools: Tool[] = [
     if (a.data_fim) q = q.lte('date', a.data_fim);
     const rows: any[] = [];
     for (let from = 0; ; from += 1000) { const part = await get(q.order('date', { ascending: false }).range(from, from + 999)); rows.push(...part); if (part.length < 1000) break; }
-    const { count, ...totals } = financialMetrics(rows, a.moeda);
+    const { count, ...totals } = financialMetrics(markCovered(rows, new Set((await get(db.from('ad_links').select('ad_id').eq('has_spend', true))).map((x: any) => x.ad_id))), a.moeda);
     return { moeda: a.moeda, totais: totals, lancamentos_somados: count, lancamentos_em_outra_moeda: rows.length - count, lancamentos: rows.slice(0, 200), lista_cortada: rows.length > 200 };
   }),
   T('listar_equipe', 'Listar equipe', 'read', 'Pessoas, funções e convites pendentes. Use os IDs como responsável ou editor.', {}, async (_a, { db }) => {

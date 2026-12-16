@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from '@tanstack/react-router';
-import { DollarSign, Percent, Plus, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
+import { DollarSign, Eye, MousePointerClick, Percent, PlayCircle, Plus, ShoppingBag, Target, TrendingUp, Users, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { currencies, financialMetrics } from '@/lib/operations-schemas';
-import { localDay, mainCurrency, metricValue, periodRange, periods, type MetricKey, type Period } from '@/lib/results';
+import { currencies, financialMetrics, markCovered } from '@/lib/operations-schemas';
+import { localDay, mainCurrency, metricValue, percentMetrics, periodRange, periods, type MetricKey, type Period } from '@/lib/results';
 import { useIsAdmin, useWorkspace } from './workspace';
 import { useOperations } from './operations-data';
 import { Empty, formatDate } from './common';
@@ -16,7 +16,11 @@ const cards = [
   { key: 'orders', name: 'Vendas', label: 'Pedidos no período', icon: ShoppingBag, tone: 'blue' },
   { key: 'conversion', name: 'Taxa de conversão', label: 'Vendas ÷ leads', icon: Target, tone: 'warning' },
   { key: 'cpl', name: 'CPL', label: 'Gasto ÷ leads', icon: Users, tone: 'orange' },
+  { key: 'cpa', name: 'CPA', label: 'Gasto ÷ vendas', icon: Wallet, tone: 'blue' },
   { key: 'roi', name: 'ROI', label: 'Lucro ÷ investimento', icon: Percent, tone: 'success' },
+  { key: 'cpm', name: 'CPM', label: 'Custo por mil impressões', icon: Eye, tone: 'orange' },
+  { key: 'hook', name: 'Hook Rate', label: 'Viram 3s ÷ impressões', icon: MousePointerClick, tone: 'blue' },
+  { key: 'body', name: 'Body Rate', label: 'Viram 75% ÷ viram 3s', icon: PlayCircle, tone: 'success' },
 ] as const satisfies readonly { key: MetricKey; name: string; label: string; icon: unknown; tone: string }[];
 
 export function ResultsFilters({ offer, setOffer, country, setCountry }: { offer: string; setOffer: (v: string) => void; country: string; setCountry: (v: string) => void }) {
@@ -53,20 +57,23 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
   const [metric, setMetric] = useState<MetricKey>('revenue');
 
   const { from, to } = period === 'custom' ? custom : periodRange(period);
-  const scope = (q.data?.finance ?? []).filter((r) => (!offer || r.offer_id === offer) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
+  const finance = q.data?.finance ?? [];
+  const adsWithSpend = new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''));
+  const scope = markCovered(finance, adsWithSpend).filter((r) => (!offer || r.offer_id === offer) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
   const rows = scope.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
   const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
   const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
   const num = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : key === 'conversion' || key === 'roi' ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
+  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : percentMetrics.has(key) ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
   const totals = financialMetrics(rows, currency);
   const ignored = rows.length - totals.count;
+  const uncovered = totals.orders - totals.knownOrders;
   const selected = cards.find((c) => c.key === metric)!;
   const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
   const ranking = Array.from(new Set(rows.map((r) => r.offer_id)))
     .map((id) => ({ id, name: w.offers.find((o) => o.id === id)?.name ?? 'Oferta', rows: rows.filter((r) => r.offer_id === id) }))
     .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -Infinity) - (metricValue(a.rows, currency, metric) ?? -Infinity) || 0);
-  const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['CPA', totals.orders ? money(totals.cpa) : '—'], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)]];
+  const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['Impressões', totals.impressions.toLocaleString('pt-BR')], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)]];
 
   return <section className="results" aria-label="Resultados">
     <div className="filterbar">
@@ -90,6 +97,7 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
         </button>)}
       </div>
       {ignored > 0 && <p className="results-note" role="status">{ignored} {ignored === 1 ? 'lançamento está em outra moeda e ficou' : 'lançamentos estão em outra moeda e ficaram'} fora da soma em {currency}.</p>}
+      {uncovered > 0 && <p className="results-note" role="status">{uncovered} de {totals.orders} vendas vieram de anúncios sem gasto importado. Elas contam em vendas e faturamento, mas ficam fora de CPA, CPL, ROAS, lucro e ROI.</p>}
       {totals.count > 0 && <>
         <dl className="results-extra">{extra.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
         <div className="results-panels">
@@ -98,7 +106,7 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
               <BarChart data={days} margin={{ top: 12, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="date" tickFormatter={formatDate} tickLine={false} axisLine={false} minTickGap={18} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
-                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (metric === 'conversion' || metric === 'roi' ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
+                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (percentMetrics.has(metric) ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
                 <Tooltip cursor={{ fill: 'var(--muted)' }} labelFormatter={(v) => formatDate(String(v))} formatter={(v) => [show(metric, v === null || v === undefined ? null : Number(v)), selected.name]} contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }} itemStyle={{ color: 'var(--foreground)' }} />
                 <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={42} isAnimationActive={false} />
               </BarChart>

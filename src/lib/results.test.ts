@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { localDay, mainCurrency, metricValue, periodRange } from './results';
+import { markCovered } from './operations-schemas';
 
 const row = { currency: 'MXN', ad_spend: 100, revenue: 400, orders: 5, leads: 20, product_cost: 0, delivery_cost: 0, payment_fees: 0, other_cost: 0 };
 describe('Resultados do dashboard', () => {
@@ -24,6 +25,18 @@ describe('Resultados do dashboard', () => {
     expect(metricValue([row], 'MXN', 'roi')).toBe(300);
     expect(metricValue([{ ...row, ad_spend: 800 }], 'MXN', 'roi')).toBe(-50);
     expect(metricValue([{ ...row, ad_spend: 0 }], 'MXN', 'roi')).toBeNull();
+  });
+  it('custos ignoram vendas de anúncios sem gasto importado', () => {
+    const base = { ...row, ad_spend: 0, revenue: 0, orders: 0, leads: 0 };
+    const rows = markCovered([{ ...base, currency: 'BRL', ad_spend: 100, impressions: 2000, video_3s: 1000, video_p75: 250, source: 'meta', external_id: 'a', conversion_currency: 'MXN', conversion_rate: 4 },
+      { ...base, revenue: 2000, orders: 2, leads: 20, source: 'leona', external_id: 'a', conversion_currency: 'BRL', conversion_rate: 0.25 },
+      { ...base, revenue: 4000, orders: 8, leads: 80, source: 'leona', external_id: 'b', conversion_currency: 'BRL', conversion_rate: 0.25 }], new Set(['a']));
+    const v = (k: Parameters<typeof metricValue>[2], c = 'BRL') => metricValue(rows, c, k);
+    expect([v('orders'), v('revenue'), v('conversion')]).toEqual([10, 1500, 10]);
+    expect([v('cpa'), v('cpl'), v('roi')]).toEqual([50, 5, 400]);
+    expect([v('cpm'), v('hook'), v('body')]).toEqual([50, 50, 25]);
+    expect([v('cpa', 'MXN'), v('roi', 'MXN')]).toEqual([200, 400]);
+    expect(mainCurrency(rows)).toBe('BRL');
   });
   it('escolhe a moeda mais usada ou a da oferta', () => {
     expect(mainCurrency([row, row, { currency: 'BRL' }])).toBe('MXN');

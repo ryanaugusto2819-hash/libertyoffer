@@ -30,18 +30,18 @@ export function periodRange(period: Exclude<Period, 'custom'>, now = new Date())
   }
 }
 
-/** Moeda com mais lançamentos; sem lançamentos, a moeda da oferta. */
-export function mainCurrency(rows: { currency: string }[], fallback = 'BRL'): string {
-  const count = new Map<string, number>();
-  for (const r of rows) count.set(r.currency, (count.get(r.currency) ?? 0) + 1);
-  const top = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? fallback;
-  return (currencies as readonly string[]).includes(top) ? top : 'BRL';
+/** Moeda em que dá para somar mais lançamentos (contando os que têm câmbio); empate vai para o real. */
+export function mainCurrency(rows: { currency: string; conversion_currency?: string | null }[], fallback = 'BRL'): string {
+  const count = (c: string) => rows.filter((r) => r.currency === c || r.conversion_currency === c).length;
+  const best = [...currencies].sort((a, b) => count(b) - count(a))[0]!;
+  return rows.length ? (count(best) ? best : 'BRL') : (currencies as readonly string[]).includes(fallback) ? fallback : 'BRL';
 }
 
-export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'roi';
-/** null quando não dá para calcular (sem lançamentos ou sem leads), para não mostrar um zero falso. */
+export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'cpa' | 'roi' | 'cpm' | 'hook' | 'body';
+export const percentMetrics: ReadonlySet<MetricKey> = new Set<MetricKey>(['conversion', 'roi', 'hook', 'body']);
+/** null quando falta o dado para calcular, para não mostrar um zero falso. */
 export function metricValue(rows: FinancialRow[], currency: string, key: MetricKey): number | null {
   const m = financialMetrics(rows, currency);
-  if (!m.count || ((key === 'conversion' || key === 'cpl') && !m.leads) || (key === 'roi' && !m.investment)) return null;
-  return m[key];
+  const has: Record<MetricKey, unknown> = { spend: m.count, revenue: m.count, orders: m.count, conversion: m.leads, cpl: m.knownLeads && m.spend, cpa: m.knownOrders && m.spend, roi: m.knownInvestment, cpm: m.impressions, hook: m.videoImpressions, body: m.videoPlays };
+  return has[key] ? m[key] : null;
 }
