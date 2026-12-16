@@ -7,8 +7,8 @@ export type ImageConfig = {
 };
 
 export const imageSettings: Omit<ImageConfig, 'apiKey'> = {
-  baseURL: 'https://ai.gateway.lovable.dev',
-  model: 'openai/gpt-image-2.5-sunburst',
+  baseURL: 'https://api.openai.com',
+  model: 'gpt-image-2.5-sunburst',
   format: 'openai',
 };
 
@@ -18,7 +18,6 @@ export function generateImage(config: ImageConfig, prompt: string, stream = true
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
       'Content-Type': 'application/json',
-      'X-Lovable-AIG-SDK': 'fetch',
     },
     body: JSON.stringify({
       model: config.model,

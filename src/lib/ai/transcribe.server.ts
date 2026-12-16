@@ -28,7 +28,7 @@ export async function transcribe(
   if (options.language) form.append("language", options.language);
   return (config.fetch ?? fetch)(`${config.baseURL}/v1/audio/transcriptions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${config.apiKey}`, 'X-Lovable-AIG-SDK': 'fetch' },
+    headers: { Authorization: `Bearer ${config.apiKey}` },
     body: form,
     ...(options.signal ? { signal: options.signal } : {}),
   });
