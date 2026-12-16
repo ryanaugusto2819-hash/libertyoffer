@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from '@tanstack/react-router';
-import { DollarSign, Plus, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
+import { DollarSign, Percent, Plus, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { currencies, financialMetrics } from '@/lib/operations-schemas';
@@ -16,6 +16,7 @@ const cards = [
   { key: 'orders', name: 'Vendas', label: 'Pedidos no período', icon: ShoppingBag, tone: 'blue' },
   { key: 'conversion', name: 'Taxa de conversão', label: 'Vendas ÷ leads', icon: Target, tone: 'warning' },
   { key: 'cpl', name: 'CPL', label: 'Gasto ÷ leads', icon: Users, tone: 'orange' },
+  { key: 'roi', name: 'ROI', label: 'Lucro ÷ investimento', icon: Percent, tone: 'success' },
 ] as const satisfies readonly { key: MetricKey; name: string; label: string; icon: unknown; tone: string }[];
 
 export function ResultsFilters({ offer, setOffer, country, setCountry }: { offer: string; setOffer: (v: string) => void; country: string; setCountry: (v: string) => void }) {
@@ -64,8 +65,8 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
   const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
   const ranking = Array.from(new Set(rows.map((r) => r.offer_id)))
     .map((id) => ({ id, name: w.offers.find((o) => o.id === id)?.name ?? 'Oferta', rows: rows.filter((r) => r.offer_id === id) }))
-    .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -1) - (metricValue(a.rows, currency, metric) ?? -1));
-  const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['CPA', totals.orders ? money(totals.cpa) : '—'], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)], ['ROI', totals.investment ? `${num(totals.roi)}%` : '—']];
+    .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -Infinity) - (metricValue(a.rows, currency, metric) ?? -Infinity) || 0);
+  const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['CPA', totals.orders ? money(totals.cpa) : '—'], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)]];
 
   return <section className="results" aria-label="Resultados">
     <div className="filterbar">
@@ -97,15 +98,15 @@ function FinancialResults({ offer, setOffer, country, filters, admin }: { offer:
               <BarChart data={days} margin={{ top: 12, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="date" tickFormatter={formatDate} tickLine={false} axisLine={false} minTickGap={18} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
-                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (metric === 'conversion' ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
+                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (metric === 'conversion' || metric === 'roi' ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
                 <Tooltip cursor={{ fill: 'var(--muted)' }} labelFormatter={(v) => formatDate(String(v))} formatter={(v) => [show(metric, v === null || v === undefined ? null : Number(v)), selected.name]} contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }} itemStyle={{ color: 'var(--foreground)' }} />
                 <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={42} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
           <div className="results-panel"><h2>Por oferta</h2>
-            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}<th>ROI</th></tr></thead>
-              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}<td>{show('roi', metricValue(o.rows, currency, 'roi'))}</td></tr>)}</tbody></table></div>
+            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
+              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
           </div>
         </div>
       </>}

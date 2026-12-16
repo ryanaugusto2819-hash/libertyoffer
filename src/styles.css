@@ -51,14 +51,14 @@ p.copy-panel-wide{font-size:17px;line-height:1.9}
 .review-feedback p{font-size:13px;line-height:1.6;color:var(--foreground);white-space:pre-wrap}
 
 .results{margin-bottom:34px}
-.metrics-grid.results-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.metrics-grid.results-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .results-card{text-align:left;cursor:pointer;color:inherit;font:inherit;transition:border-color .15s}
 .results-card:hover{border-color:var(--muted-foreground)}
 .results-card.is-active{border-color:var(--primary);box-shadow:inset 0 2px 0 var(--primary)}
 .results-card:focus-visible,.results-offer:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .results-value{font-size:22px;font-weight:550;line-height:1.15;margin:14px 0 18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .results-note{font-size:12px;color:var(--muted-foreground);margin-top:12px}
-.results-extra{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:13px;margin:18px 0 22px}
+.results-extra{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px;margin:18px 0 22px}
 .results-extra dt{font-size:11px;color:var(--muted-foreground)}
 .results-extra dd{font-size:14px;font-weight:550;margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .results-panels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
@@ -68,6 +68,7 @@ p.copy-panel-wide{font-size:17px;line-height:1.9}
 .results-offer{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:4px}
 .results-empty{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:18px;font-size:13px}
 .results-empty p{color:var(--muted-foreground);margin-top:4px}
+@media(min-width:1700px){.metrics-grid.results-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:1280px){.results-panels{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1100px){.metrics-grid.results-grid,.results-extra{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:580px){.metrics-grid.results-grid,.results-extra{grid-template-columns:repeat(2,minmax(0,1fr))}.results-value{font-size:18px}}
