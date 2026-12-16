@@ -3,7 +3,7 @@ import { offerStatuses } from './dr-schemas';
 export const spyOfferStatusSchema=z.object({id:z.string().uuid(),status:z.enum(offerStatuses)});
 export const deleteSpyOfferSchema=z.object({id:z.string().uuid(),confirmation_name:z.string().trim().min(1).max(160)});
 export function isSpyResearchOffer(offer:{operational_offer_id?:string|null}){return !offer.operational_offer_id;}
-export const currencies=['BRL','USD','MXN','ARS','ZAR'] as const;
+export const currencies=['BRL','USD','MXN','ARS','ZAR','EUR'] as const;
 const url=z.union([z.literal(''),z.string().url().refine(v=>/^https?:\/\//.test(v))]).default('');
 export const spySectionSchema=z.enum(['ads','whatsapp_flow','deliverables','cover']);
 export const spyOfferSchema=z.object({id:z.string().uuid().optional(),name:z.string().trim().min(1).max(160),product:z.string().max(200).default(''),niche:z.string().max(100).default(''),country:z.string().max(100).default(''),language:z.string().max(100).default('Português'),library_url:url,sales_url:url,whatsapp_url:url,notes:z.string().max(5000).default(''),status:z.enum(offerStatuses).default('Ideia'),archived:z.boolean().default(false)});
