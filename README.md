@@ -1,26 +1,24 @@
-# Libertyoffer
+# LibertyOffer
 
-Implement exactly the screenshot and nothing else
+App de operação da Liberty (ofertas, demandas, criativos, Central de SPY e performance).
 
-This project was built with [Lovable](https://lovable.dev).
+- **Site:** https://libertyoffer.vercel.app (Vercel, publica sozinho a cada commit no branch `migrar-vercel`)
+- **Banco, login e arquivos:** Supabase, projeto `libertyoffer` (São Paulo)
+- **IA (capas e transcrição):** API da OpenAI
 
-**Live app**: https://libertyoffer.lovable.app
+O branch `main` continua ligado ao Lovable, com o banco antigo.
 
-## Build with Lovable
+## Chaves secretas (na Vercel, nunca no código)
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/9cff34b5-4f86-49d8-8077-66f91a474006).
+- `SUPABASE_SERVICE_ROLE_KEY`: convites da equipe e transcrições
+- `OPENAI_API_KEY`: capas e transcrições
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Desenvolvimento
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
+bun run test
 ```
+
+Banco novo do zero: rodar `drizzle/migrations/*.sql` em ordem de nome e depois `supabase/seguranca.sql`.
