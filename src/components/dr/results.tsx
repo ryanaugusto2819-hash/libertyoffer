@@ -1,0 +1,115 @@
+import { useState } from 'react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Link } from '@tanstack/react-router';
+import { DollarSign, Plus, ShoppingBag, Target, TrendingUp, Users } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { currencies, financialMetrics } from '@/lib/operations-schemas';
+import { localDay, mainCurrency, metricValue, periodRange, periods, type MetricKey, type Period } from '@/lib/results';
+import { useIsAdmin, useWorkspace } from './workspace';
+import { useOperations } from './operations-data';
+import { Empty, formatDate } from './common';
+
+const cards = [
+  { key: 'spend', name: 'Gastos', label: 'Investido em anúncios', icon: DollarSign, tone: 'orange' },
+  { key: 'revenue', name: 'Faturamento', label: 'Receita das vendas', icon: TrendingUp, tone: 'success' },
+  { key: 'orders', name: 'Vendas', label: 'Pedidos no período', icon: ShoppingBag, tone: 'blue' },
+  { key: 'conversion', name: 'Taxa de conversão', label: 'Vendas ÷ leads', icon: Target, tone: 'warning' },
+  { key: 'cpl', name: 'CPL', label: 'Gasto ÷ leads', icon: Users, tone: 'orange' },
+] as const satisfies readonly { key: MetricKey; name: string; label: string; icon: unknown; tone: string }[];
+
+export function ResultsFilters({ offer, setOffer, country, setCountry }: { offer: string; setOffer: (v: string) => void; country: string; setCountry: (v: string) => void }) {
+  const w = useWorkspace();
+  const offers = w.offers.filter((o) => (!o.archived || o.id === offer) && (!country || o.country === country));
+  const countries = Array.from(new Set(w.offers.map((o) => o.country).filter(Boolean)));
+  return <>
+    <select aria-label="Filtrar por oferta" value={offer} onChange={(e) => setOffer(e.target.value)}>
+      <option value="">Todas as ofertas</option>
+      {offers.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select>
+    <select aria-label="Filtrar por país" value={country} onChange={(e) => { setCountry(e.target.value); if (offer && e.target.value && w.offers.find((o) => o.id === offer)?.country !== e.target.value) setOffer(''); }}>
+      <option value="">Todos os países</option>
+      {countries.map((c) => <option key={c}>{c}</option>)}
+    </select>
+  </>;
+}
+
+export function Results({ offer, setOffer, country, setCountry }: { offer: string; setOffer: (v: string) => void; country: string; setCountry: (v: string) => void }) {
+  const w = useWorkspace();
+  const admin = useIsAdmin();
+  const allowed = admin || w.roles.some((r) => r.user_id === w.userId && r.role === 'traffic');
+  const filters = <ResultsFilters {...{ offer, setOffer, country, setCountry }} />;
+  return allowed ? <FinancialResults offer={offer} setOffer={setOffer} country={country} filters={filters} admin={admin} /> : <div className="filterbar">{filters}</div>;
+}
+
+function FinancialResults({ offer, setOffer, country, filters, admin }: { offer: string; setOffer: (v: string) => void; country: string; filters: React.ReactNode; admin: boolean }) {
+  const w = useWorkspace();
+  const q = useOperations('finance');
+  const [period, setPeriod] = useState<Period>('7d');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  // A moeda escolhida vale só para a oferta atual: outra oferta pode vender em outra moeda.
+  const [chosen, setChosen] = useState({ offer: '', currency: '' });
+  const [metric, setMetric] = useState<MetricKey>('revenue');
+
+  const { from, to } = period === 'custom' ? custom : periodRange(period);
+  const scope = (q.data?.finance ?? []).filter((r) => (!offer || r.offer_id === offer) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country));
+  const rows = scope.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
+  const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
+  const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
+  const num = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const show = (key: MetricKey, v: number | null) => v === null ? '—' : key === 'orders' ? v.toLocaleString('pt-BR') : key === 'conversion' ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : money(v);
+  const totals = financialMetrics(rows, currency);
+  const ignored = rows.length - totals.count;
+  const selected = cards.find((c) => c.key === metric)!;
+  const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
+  const ranking = Array.from(new Set(rows.map((r) => r.offer_id)))
+    .map((id) => ({ id, name: w.offers.find((o) => o.id === id)?.name ?? 'Oferta', rows: rows.filter((r) => r.offer_id === id) }))
+    .sort((a, b) => (metricValue(b.rows, currency, metric) ?? -1) - (metricValue(a.rows, currency, metric) ?? -1));
+  const extra = [['Leads', totals.leads.toLocaleString('pt-BR')], ['ROAS', totals.spend ? `${num(totals.roas)}x` : '—'], ['CPA', totals.orders ? money(totals.cpa) : '—'], ['Investimento total', money(totals.investment)], ['Lucro estimado', money(totals.profit)], ['ROI', totals.investment ? `${num(totals.roi)}%` : '—']];
+
+  return <section className="results" aria-label="Resultados">
+    <div className="filterbar">
+      {filters}
+      <select aria-label="Período" value={period} onChange={(e) => { const next = e.target.value as Period; if (next === 'custom') setCustom(period === 'custom' ? custom : from ? { from, to } : { from: '', to: localDay() }); setPeriod(next); }}>
+        {periods.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+      </select>
+      {period === 'custom' && <>
+        <Input aria-label="Data inicial" className="w-36" type="date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+        <Input aria-label="Data final" className="w-36" type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+      </>}
+      <select aria-label="Moeda" value={currency} onChange={(e) => setChosen({ offer, currency: e.target.value })}>{currencies.map((c) => <option key={c}>{c}</option>)}</select>
+    </div>
+
+    {q.isError ? <Empty title="Não foi possível carregar os resultados" description={q.error.message} /> : <>
+      <div className="metrics-grid results-grid">
+        {cards.map((c) => <button type="button" key={c.key} className={`metric-card results-card ${metric === c.key ? 'is-active' : ''}`} aria-pressed={metric === c.key} onClick={() => setMetric(c.key)}>
+          <div className="metric-top"><span>{c.name}</span><span className={`metric-icon ${c.tone}`}><c.icon size={18} /></span></div>
+          <div className="results-value">{q.isPending ? '…' : show(c.key, metricValue(rows, currency, c.key))}</div>
+          <div className="metric-bottom"><span className={`tiny-dot ${c.tone}`} />{c.label}</div>
+        </button>)}
+      </div>
+      {ignored > 0 && <p className="results-note" role="status">{ignored} {ignored === 1 ? 'lançamento está em outra moeda e ficou' : 'lançamentos estão em outra moeda e ficaram'} fora da soma em {currency}.</p>}
+      {totals.count > 0 && <>
+        <dl className="results-extra">{extra.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+        <div className="results-panels">
+          <div className="results-panel"><h2>{selected.name} por dia</h2>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={days} margin={{ top: 12, right: 4, left: 0, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="date" tickFormatter={formatDate} tickLine={false} axisLine={false} minTickGap={18} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
+                <YAxis width={52} tickLine={false} axisLine={false} allowDecimals={metric !== 'orders'} tickFormatter={(v: number) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(v) + (metric === 'conversion' ? '%' : '')} tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />
+                <Tooltip cursor={{ fill: 'var(--muted)' }} labelFormatter={(v) => formatDate(String(v))} formatter={(v) => [show(metric, v === null || v === undefined ? null : Number(v)), selected.name]} contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12 }} itemStyle={{ color: 'var(--foreground)' }} />
+                <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={42} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="results-panel"><h2>Por oferta</h2>
+            <div className="table-wrap"><table><thead><tr><th>Oferta</th>{cards.map((c) => <th key={c.key}>{c.key === 'conversion' ? 'Conversão' : c.name}</th>)}</tr></thead>
+              <tbody>{ranking.map((o) => <tr key={o.id}><td><button type="button" className="results-offer" title={offer ? 'Ver todas as ofertas' : 'Filtrar por esta oferta'} onClick={() => setOffer(offer ? '' : o.id)}>{o.name}</button></td>{cards.map((c) => <td key={c.key}>{show(c.key, metricValue(o.rows, currency, c.key))}</td>)}</tr>)}</tbody></table></div>
+          </div>
+        </div>
+      </>}
+      {!q.isPending && !rows.length && <div className="results-empty"><div><strong>Nenhum resultado neste período</strong><p>{scope.length ? 'Escolha outro período para ver os resultados já lançados.' : 'Lance gastos, faturamento, vendas e leads para os indicadores aparecerem.'}</p></div>{admin && <Button size="sm" variant="outline" asChild><Link to="/performance"><Plus />Registrar resultados</Link></Button>}</div>}
+    </>}
+  </section>;
+}

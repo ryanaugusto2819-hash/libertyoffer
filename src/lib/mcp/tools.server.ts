@@ -215,7 +215,7 @@ export const tools: Tool[] = [
     if (r.error) throw new ToolError(r.error.message);
     return { total: r.count, publicacoes: r.data };
   }),
-  T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA e CPL, na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
+  T('relatorio_performance', 'Relatório de performance', 'read', 'Resultados financeiros do período: gasto, receita, lucro, ROAS, ROI, CPA, CPL e taxa de conversão (conversion = vendas ÷ leads, em %), na moeda escolhida, mais os lançamentos. Moedas diferentes só entram quando o lançamento tem taxa de conversão.', { moeda: z.enum(currencies).default('BRL'), offer_id: id('da oferta').optional(), item_id: id('do criativo').optional(), data_inicio: day('Início').optional(), data_fim: day('Fim').optional() }, async (a, { db }) => {
     let q = db.from('performance_daily').select('*').eq('archived', false);
     if (a.offer_id) q = q.eq('offer_id', a.offer_id);
     if (a.item_id) q = q.eq('item_id', a.item_id);
