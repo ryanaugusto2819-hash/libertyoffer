@@ -1,6 +1,9 @@
 // Protocolo MCP (JSON-RPC sobre HTTP, sem sessão). Não conhece banco nem login: recebe as ferramentas prontas.
 import * as z from 'zod/v4';
 
+/** Mensagens de erro de bibliotecas podem citar a chave usada: apaga antes de responder ou registrar. */
+export const hideKeys = (text: string) => text.replace(/(sb_secret_|\bsk-)[\w-]{6,}(\s+[\w-]{16,})?/g, '$1***');
+
 export type Ctx = { origin: string; userId: string; token: string; db: any; admin: () => Promise<any>; removeStored: (paths: string[]) => Promise<number> };
 export type Tool = {
   name: string; title: string; description: string; input: z.ZodObject;
@@ -57,7 +60,7 @@ export async function handleMessage(msg: Msg, tools: Tool[], ctx: Ctx, log: (too
         return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: false });
       } catch (e) {
         const zod = (e as any)?.issues as { path: unknown[]; message: string }[] | undefined;
-        const text = zod ? `Dados inválidos: ${zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` : e instanceof Error ? e.message : 'Erro inesperado.';
+        const text = hideKeys(zod ? `Dados inválidos: ${zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}` : e instanceof Error ? e.message : 'Erro inesperado.');
         if (!(e instanceof ToolError) && !zod) console.error('[mcp]', tool.name, e);
         if (tool.kind !== 'read') await log(tool.name, parsed.data, text);
         return bad(text);

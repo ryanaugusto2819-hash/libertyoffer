@@ -20,7 +20,7 @@ export const Route = createFileRoute('/api/spy-cover/$id')({ server: { handlers:
   if (!roles.some(result => result.data === true)) return Response.json({ message: 'Sem permissão para gerar capas.' }, { status: 403 });
   const offer = await s.from('spy_offers').select('name,product,niche,country,language,notes,operational_offer_id').eq('id', id.data).single();
   if (offer.error || !offer.data || offer.data.operational_offer_id) return Response.json({ message: 'Oferta SPY não encontrada.' }, { status: 404 });
-  const apiKey = process.env['OPENAI_API_KEY']?.trim();
+  const apiKey = process.env['OPENAI_API_KEY']?.replace(/\s+/g, '');
   if (!apiKey) return Response.json({ message: 'A chave de IA não está configurada.' }, { status: 401 });
   const details = offer.data;
   const prompt = `Create a premium editorial advertising cover image for a direct-response marketing research library. Subject: ${details.product || details.name}. Market niche: ${details.niche || 'general consumer product'}. Country: ${details.country || 'not specified'}. Language context: ${details.language || 'Portuguese'}. Notes for visual context: ${details.notes || 'none'}. Use a polished commercial product-photography style, strong focal point, realistic materials, clean intentional composition, dramatic but natural studio lighting, dark neutral background with a restrained warm orange accent. Landscape 3:2 composition with safe center framing for responsive card crops. No text, no letters, no logos, no watermarks, no interface elements, no charts.`;

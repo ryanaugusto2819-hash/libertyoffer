@@ -3,7 +3,7 @@ import * as z from 'zod/v4';
 import { demandSchema, inviteSchema, itemSchema, itemStatuses, offerSchema, offerStatuses, priorities, roles, validateFile, batchProgress } from '../dr-schemas';
 import { currencies, financialMetrics, performanceSchema, publicationSchema, reviewSchema, spyOfferSchema, spySchema } from '../operations-schemas';
 import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
-import { ToolError, type Ctx, type Tool } from './protocol';
+import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
 
 const BUCKET = 'dr-files';
 const id = (what: string) => z.uuid().describe(`ID ${what}`);
@@ -397,8 +397,8 @@ export const tools: Tool[] = [
   T('testar_conexoes', 'Testar conexões', 'read', 'Confere se as chaves do Supabase e da OpenAI configuradas na Vercel estão funcionando. Não mostra as chaves e não gasta crédito.', {}, async (_a, ctx) => {
     await requireAdmin(ctx);
     const kind = (v?: string) => !v?.trim() ? 'não configurada' : /^sb_secret_/.test(v.trim()) ? 'chave secreta do Supabase' : /^sb_publishable_/.test(v.trim()) ? 'chave pública do Supabase' : /^eyJ/.test(v.trim()) ? 'chave antiga do Supabase (JWT)' : /^sk-/.test(v.trim()) ? 'chave da OpenAI' : 'formato não reconhecido';
-    const supabase = await (async () => { try { const r = await (await ctx.admin()).from('mcp_keys').select('id').limit(1); return r.error ? r.error.message : 'ok'; } catch (e) { return e instanceof Error ? e.message : 'falhou'; } })();
-    const openai = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${process.env['OPENAI_API_KEY']?.trim() ?? ''}` } }).then((r) => (r.ok ? 'ok' : `recusada (HTTP ${r.status})`), () => 'sem resposta');
+    const supabase = await (async () => { try { const r = await (await ctx.admin()).from('mcp_keys').select('id').limit(1); return r.error ? hideKeys(r.error.message) : 'ok'; } catch { return 'falhou: confira se a chave foi colada inteira'; } })();
+    const openai = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${process.env['OPENAI_API_KEY']?.replace(/\s+/g, '') ?? ''}` } }).then((r) => (r.ok ? 'ok' : `recusada (HTTP ${r.status})`), () => 'sem resposta');
     return { SUPABASE_SERVICE_ROLE_KEY: { tipo: kind(process.env['SUPABASE_SERVICE_ROLE_KEY']), teste: supabase }, OPENAI_API_KEY: { tipo: kind(process.env['OPENAI_API_KEY']), teste: openai } };
   }),
   T('convidar_membro', 'Convidar para a equipe', 'write', 'Envia um convite por e-mail para entrar no sistema com as funções escolhidas. Confirme o e-mail com a pessoa antes.', { email: z.email(), display_name: str('Nome'), roles: z.array(z.enum(roles)).min(1).describe('admin, editor, spy e/ou traffic') }, async (a, ctx) => {

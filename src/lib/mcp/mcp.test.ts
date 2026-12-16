@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest';
-import { handleMessage, describe as info } from './protocol';
+import { handleMessage, hideKeys, describe as info } from './protocol';
 import { tools } from './tools.server';
 import { downloadPublicFile, isPrivateAddress } from './remote-file.server';
 
@@ -59,5 +59,9 @@ group('mcp', () => {
     for (const ip of ['8.8.8.8', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);
     await expect(downloadPublicFile('http://example.com/a.mp4')).rejects.toThrow(/https/);
     await expect(downloadPublicFile('https://127.0.0.1/a.mp4')).rejects.toThrow(/público/);
+  });
+  it('apaga chaves das mensagens de erro', () => {
+    expect(hideKeys('"sb_secret_abcDEF\nabcdefghijklmnopqrst" is invalid')).toBe('"sb_secret_***" is invalid');
+    expect(hideKeys('sk-proj-abcdef123456 e task-manager')).toBe('sk-*** e task-manager');
   });
 });
