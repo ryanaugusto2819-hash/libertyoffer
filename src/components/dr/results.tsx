@@ -81,6 +81,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
   const totals = financialMetrics(rows, currency);
   const ignored = rows.length - totals.count;
   const uncovered = totals.orders - totals.knownOrders;
+  const metaLeads = rows.reduce((n, r) => n + (r.source === 'meta' ? r.leads : 0), 0);
   const selected = cards.find((c) => c.key === metric)!;
   const days = Array.from(new Set(rows.map((r) => r.date))).sort().map((date) => ({ date, value: metricValue(rows.filter((r) => r.date === date), currency, metric) }));
   const groups = new Map<string, GroupItem & { rows: typeof rows }>();
@@ -112,6 +113,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
       </div>
       {ignored > 0 && <p className="results-note" role="status">{ignored} {ignored === 1 ? 'lançamento está em outra moeda e ficou' : 'lançamentos estão em outra moeda e ficaram'} fora da soma em {currency}.</p>}
       {uncovered > 0 && <p className="results-note" role="status">{uncovered} de {totals.orders} vendas vieram de anúncios sem gasto importado. Elas contam em vendas e faturamento, mas ficam fora de CPA, CPL, ROAS, lucro e ROI.</p>}
+      {metaLeads > 0 && <p className="results-note" role="status">{metaLeads} leads são conversas contadas pela Meta, porque o WhatsApp desses anúncios está fora da LEONA. CPL e conversão deles são aproximados.</p>}
       {totals.count > 0 && <>
         <dl className="results-extra">{extra.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
         <div className="results-panels">
