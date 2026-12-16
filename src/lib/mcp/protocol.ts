@@ -1,7 +1,7 @@
 // Protocolo MCP (JSON-RPC sobre HTTP, sem sessão). Não conhece banco nem login: recebe as ferramentas prontas.
 import * as z from 'zod/v4';
 
-export type Ctx = { origin: string; userId: string; token: string; db: any; admin: () => Promise<any> };
+export type Ctx = { origin: string; userId: string; token: string; db: any; admin: () => Promise<any>; removeStored: (paths: string[]) => Promise<number> };
 export type Tool = {
   name: string; title: string; description: string; input: z.ZodObject;
   kind: 'read' | 'write' | 'delete'; external?: boolean;

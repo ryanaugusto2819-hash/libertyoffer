@@ -25,7 +25,7 @@ export const Route=createFileRoute('/api/spy-transcription/$id')({server:{handle
   const block=await admin.from('spy_ai_access_state').select('*').eq('service','transcription').maybeSingle();
   if(block.data)return Response.json({message:block.data.message},{status:block.data.error_status});
   if(cached.data?.status==='processing')return Response.json({message:'Este vídeo já está sendo transcrito.'},{status:409});
-  const apiKey=process.env['OPENAI_API_KEY'];
+  const apiKey=process.env['OPENAI_API_KEY']?.trim();
   if(!apiKey)return Response.json({message:'A chave de IA não está configurada.'},{status:401});
   // An atomic unique-key claim prevents duplicate billing across users/tabs.
   if(cached.data){const claim=await admin.from('spy_transcriptions').update({status:'processing',error:null,error_status:null,started_at:new Date().toISOString()}).eq('file_id',id.data).eq('status','error').select('file_id');if(!claim.data?.length)return Response.json({message:cached.data.error||'Transcrição bloqueada.'},{status:409});}

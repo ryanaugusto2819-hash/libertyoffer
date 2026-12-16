@@ -37,8 +37,7 @@ const merge = (row: any, changes: any, blank: string[] = []) => {
 const orNull = (o: any, keys: string[]) => { const r = { ...o }; for (const k of keys) r[k] = r[k] || null; return r; };
 async function removeFiles(ctx: Ctx, paths: (string | null)[] | string | null) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean) as string[];
-  let pending = 0;
-  for (const p of list) if ((await ctx.db.storage.from(BUCKET).remove([p])).error) pending++;
+  const pending = await ctx.removeStored(list);
   return { excluido: true, arquivos_removidos: list.length - pending, arquivos_pendentes: pending };
 }
 
@@ -389,7 +388,19 @@ export const tools: Tool[] = [
   T('concluir_envio', 'Concluir envio de arquivo', 'write', 'Confirma o arquivo enviado com preparar_envio e cria a versão, quando for final.', { file_id: id('devolvido por preparar_envio') }, async (a, ctx) => finishFile(ctx, a.file_id)),
   T('excluir_arquivo', 'Excluir arquivo', 'delete', 'Exclui DEFINITIVAMENTE um anexo. Versões finais saem com excluir_versao.', { id: id('do arquivo') }, async (a, ctx) => removeFiles(ctx, await get(ctx.db.rpc('delete_file', { target_file: a.id })))),
 
+  T('limpar_arquivos_orfaos', 'Limpar arquivos órfãos', 'delete', 'Apaga do armazenamento os arquivos que não pertencem mais a nenhum registro do sistema (sobras com mais de 1 hora).', {}, async (_a, ctx) => {
+    await requireAdmin(ctx);
+    return (await import('../storage-cleanup.server')).removeOrphans();
+  }),
+
   // ---------- Equipe e conta ----------
+  T('testar_conexoes', 'Testar conexões', 'read', 'Confere se as chaves do Supabase e da OpenAI configuradas na Vercel estão funcionando. Não mostra as chaves e não gasta crédito.', {}, async (_a, ctx) => {
+    await requireAdmin(ctx);
+    const kind = (v?: string) => !v?.trim() ? 'não configurada' : /^sb_secret_/.test(v.trim()) ? 'chave secreta do Supabase' : /^sb_publishable_/.test(v.trim()) ? 'chave pública do Supabase' : /^eyJ/.test(v.trim()) ? 'chave antiga do Supabase (JWT)' : /^sk-/.test(v.trim()) ? 'chave da OpenAI' : 'formato não reconhecido';
+    const supabase = await (async () => { try { const r = await (await ctx.admin()).from('mcp_keys').select('id').limit(1); return r.error ? r.error.message : 'ok'; } catch (e) { return e instanceof Error ? e.message : 'falhou'; } })();
+    const openai = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${process.env['OPENAI_API_KEY']?.trim() ?? ''}` } }).then((r) => (r.ok ? 'ok' : `recusada (HTTP ${r.status})`), () => 'sem resposta');
+    return { SUPABASE_SERVICE_ROLE_KEY: { tipo: kind(process.env['SUPABASE_SERVICE_ROLE_KEY']), teste: supabase }, OPENAI_API_KEY: { tipo: kind(process.env['OPENAI_API_KEY']), teste: openai } };
+  }),
   T('convidar_membro', 'Convidar para a equipe', 'write', 'Envia um convite por e-mail para entrar no sistema com as funções escolhidas. Confirme o e-mail com a pessoa antes.', { email: z.email(), display_name: str('Nome'), roles: z.array(z.enum(roles)).min(1).describe('admin, editor, spy e/ou traffic') }, async (a, ctx) => {
     await requireAdmin(ctx);
     const v = inviteSchema.parse({ ...a, origin: ctx.origin }); const email = v.email.toLowerCase(); const admin = await ctx.admin();

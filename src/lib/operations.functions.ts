@@ -16,7 +16,6 @@ export const setSpyOfferStatus=createServerFn({method:'POST'}).middleware([requi
 export const deleteSpyOffer=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(v=>deleteSpyOfferSchema.parse(v)).handler(async({data,context})=>{
  const {data:paths,error}=await context.supabase.rpc('delete_spy_offer',{target_spy_offer:data.id,confirmation_name:data.confirmation_name});
  if(error)throw new Error(error.message);
- const failed:string[]=[];
- for(const path of paths??[]){const removed=await context.supabase.storage.from('dr-files').remove([path]);if(removed.error)failed.push(path);}
- return {ok:true,storageCleanupPending:failed.length};
+ const {removeStored}=await import('./storage-cleanup.server');
+ return {ok:true,storageCleanupPending:await removeStored(paths??[])};
 });

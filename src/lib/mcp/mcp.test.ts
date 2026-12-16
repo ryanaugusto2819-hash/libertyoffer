@@ -18,7 +18,7 @@ function fakeDb(rows: Record<string, any>) {
   });
   return { from: (t: string) => chain(t), rpc: async (fn: string, args: any) => { calls.push({ rpc: fn, args }); return { data: rows['rpc:' + fn] ?? null, error: null }; }, storage: { from: () => ({ remove: async (p: string[]) => { calls.push({ removed: p }); return { error: null }; } }) } };
 }
-const run = (name: string, args: unknown, rows: Record<string, any> = {}) => handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, tools, { origin: 'https://x', userId: A, token: 't', db: fakeDb(rows), admin: async () => ({}) }, async (...l) => { logs.push(l); }) as Promise<any>;
+const run = (name: string, args: unknown, rows: Record<string, any> = {}) => handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, tools, { origin: 'https://x', userId: A, token: 't', db: fakeDb(rows), admin: async () => ({}), removeStored: async (p: string[]) => { calls.push({ removed: p }); return 0; } }, async (...l) => { logs.push(l); }) as Promise<any>;
 const offer = { id: A, name: 'Oferta', product_name: '', niche: 'saúde', country: 'México', language: 'Espanhol', currency: 'MXN', sale_price: 999, product_type: 'physical', payment_model: '', sales_url: '', checkout_url: '', whatsapp_url: '', start_date: null, responsible_id: null, description: '', notes: '', status: 'Ideia', archived: false };
 
 group('mcp', () => {

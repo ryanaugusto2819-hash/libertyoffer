@@ -12,13 +12,14 @@ export const Route = createFileRoute('/api/mcp')({ server: { handlers: {
     const { handleMessage } = await import('@/lib/mcp/protocol');
     const { tools } = await import('@/lib/mcp/tools.server');
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const { removeStored } = await import('@/lib/storage-cleanup.server');
     let who: Awaited<ReturnType<typeof authenticate>>;
     try { who = await authenticate(request); } catch (e) { console.error('[mcp] login', e); return error(-32000, 'Não foi possível abrir a sessão do MCP.', 500); }
     if (!who) return error(-32001, 'Não autorizado. Use uma chave criada em Configurações > MCP.', 401);
     const body = await request.json().catch(() => undefined);
     if (body === undefined) return error(-32700, 'JSON inválido.', 400);
     const { userId, token, keyId } = who;
-    const ctx = { origin: new URL(request.url).origin, userId, token, db: userClient(token), admin: async () => supabaseAdmin };
+    const ctx = { origin: new URL(request.url).origin, userId, token, db: userClient(token), admin: async () => supabaseAdmin, removeStored };
     const log = async (tool: string, args: unknown, failure?: string) => {
       const text = JSON.stringify(args);
       const r = await supabaseAdmin.from('mcp_logs').insert({ key_id: keyId, user_id: userId, tool, args: text.length > 20_000 ? { resumo: text.slice(0, 2000), cortado: true } : JSON.parse(text), ok: !failure, error: failure ?? null });
