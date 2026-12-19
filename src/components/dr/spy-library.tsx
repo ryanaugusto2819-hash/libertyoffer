@@ -19,13 +19,18 @@ export function daysRunning(ad: Pick<SpyLibraryAd, 'started_on' | 'ended_on'>): 
 
 const fmtDay = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('pt-BR');
 
-async function downloadCreative(ad: SpyLibraryAd) {
+// A Meta não deixa o vídeo tocar direto em outro site; o LibertyOffer busca o arquivo e entrega para a tela.
+async function fetchCreative(ad: SpyLibraryAd): Promise<Blob> {
   const session = await supabase.auth.getSession();
   const token = session.data.session?.access_token;
   if (!token) throw new Error('Entre na sua conta.');
   const r = await fetch(`/api/spy-library-video/${ad.id}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { message?: string } | null)?.message || 'Não foi possível baixar o criativo.');
-  const blob = await r.blob();
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { message?: string } | null)?.message || 'Não foi possível carregar o criativo.');
+  return r.blob();
+}
+
+async function downloadCreative(ad: SpyLibraryAd) {
+  const blob = await fetchCreative(ad);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = `anuncio-${ad.library_ad_id}.${ad.video_url ? 'mp4' : 'jpg'}`;
@@ -65,17 +70,23 @@ function Audience({ reach, aud }: { reach: number | null; aud: SpyAudience }) {
 }
 
 function AdCard({ ad }: { ad: SpyLibraryAd }) {
-  const [playing, setPlaying] = useState(false); const [broken, setBroken] = useState(false); const [busy, setBusy] = useState(false); const [more, setMore] = useState(false);
+  const [playing, setPlaying] = useState(''); const [loading, setLoading] = useState(false); const [playError, setPlayError] = useState(''); const [broken, setBroken] = useState(false);
+  const play = async () => {
+    if (!ad.video_url || loading) return;
+    setLoading(true); setPlayError('');
+    try { setPlaying(URL.createObjectURL(await fetchCreative(ad))); } catch (e) { setPlayError(errorMessage(e)); } finally { setLoading(false); }
+  }; const [busy, setBusy] = useState(false); const [more, setMore] = useState(false);
   const days = daysRunning(ad);
   const libraryLink = `https://www.facebook.com/ads/library/?id=${ad.library_ad_id}`;
   return <article className={`rounded-md border overflow-hidden grid ${ad.is_origin ? 'border-emerald-500' : ''}`}>
     <div className="relative bg-black aspect-[9/16] max-h-[420px] w-full">
-      {playing && ad.video_url && !broken
-        ? <video src={ad.video_url} poster={ad.cover_url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" onError={() => setBroken(true)} />
+      {playing
+        ? <video src={playing} poster={ad.cover_url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />
         : ad.cover_url && !broken
-          ? <button type="button" className="group h-full w-full" onClick={() => ad.video_url && setPlaying(true)} aria-label={ad.video_url ? 'Reproduzir vídeo' : 'Capa do anúncio'}>
+          ? <button type="button" className="group h-full w-full" onClick={play} aria-label={ad.video_url ? 'Reproduzir vídeo' : 'Capa do anúncio'}>
               <img src={ad.cover_url} alt={`Capa do anúncio ${ad.library_ad_id}`} referrerPolicy="no-referrer" loading="lazy" className="h-full w-full object-cover" onError={() => setBroken(true)} />
-              {ad.video_url && <span className="absolute inset-0 grid place-items-center"><span className="rounded-full bg-black/60 p-3 text-white group-hover:bg-black/80"><Play size={28} /></span></span>}
+              {ad.video_url && <span className="absolute inset-0 grid place-items-center"><span className="rounded-full bg-black/60 p-3 text-white group-hover:bg-black/80">{loading ? <LoaderCircle size={28} className="animate-spin" /> : <Play size={28} />}</span></span>}
+              {playError && <span className="absolute inset-x-2 bottom-2 rounded bg-black/80 p-2 text-xs text-white">{playError}</span>}
             </button>
           : <div className="h-full w-full grid place-items-center p-4 text-center text-sm text-white/80">{broken ? 'O link da Meta venceu. Ele é renovado na próxima atualização diária.' : 'Sem capa ainda.'}</div>}
       {ad.is_origin && <span className="absolute left-2 top-2 rounded bg-emerald-600 px-2 py-0.5 text-xs text-white">Anúncio de origem</span>}
