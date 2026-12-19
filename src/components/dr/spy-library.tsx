@@ -47,11 +47,10 @@ function Audience({ reach, aud }: { reach: number | null; aud: SpyAudience }) {
   const faixas = (aud.alcance_por_idade ?? []).map(f => ({ ...f, total: (f.homens ?? 0) + (f.mulheres ?? 0) + (f.outros ?? 0) }));
   const max = Math.max(1, ...faixas.map(f => f.total));
   const incl = (aud.locais ?? []).filter(l => !l.excluido); const excl = (aud.locais ?? []).filter(l => l.excluido);
-  if (reach === null && !aud.genero && !faixas.length && !incl.length) return null;
+  if (!aud.genero && !faixas.length && !incl.length) return null;
   const idade = aud.idade_min ? `${aud.idade_min}–${aud.idade_max ?? '65+'} anos` : '';
   return <div className="rounded border p-2 grid gap-1 text-xs">
     <div className="flex flex-wrap gap-x-3 gap-y-1">
-      {reach !== null && <span>Alcance <strong>{num(reach)}</strong></span>}
       {aud.genero && <span>{aud.genero}</span>}
       {idade && <span>{idade}</span>}
       {incl.length > 0 && <span className="muted">{incl.slice(0, 2).map(l => l.nome).join(', ')}{incl.length > 2 ? ` +${incl.length - 2}` : ''}</span>}
@@ -92,10 +91,21 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
       {ad.is_origin && <span className="absolute left-2 top-2 rounded bg-emerald-600 px-2 py-0.5 text-xs text-white">Anúncio de origem</span>}
     </div>
     <div className="p-3 grid gap-2 text-sm">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-md bg-muted/60 p-2">
+          <p className="muted text-[11px] uppercase tracking-wide">Alcance</p>
+          <p className="text-2xl font-bold leading-tight">{ad.reach !== null ? num(ad.reach) : '—'}</p>
+          <p className="muted text-[11px]">{ad.reach !== null ? 'pessoas' : ad.impressions_text ? `${ad.impressions_text} impressões` : 'sem dado'}</p>
+        </div>
+        <div className="rounded-md bg-muted/60 p-2">
+          <p className="muted text-[11px] uppercase tracking-wide">{ad.active ? 'Rodando há' : 'Rodou'}</p>
+          <p className="text-2xl font-bold leading-tight">{days ?? '—'}</p>
+          <p className="muted text-[11px]">{days === 1 ? 'dia' : 'dias'}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className={`rounded border px-2 py-0.5 ${ad.active ? 'border-emerald-500 text-emerald-600' : 'border-muted-foreground text-muted-foreground'}`}>{ad.active ? 'Ativo' : 'Parou'}</span>
-        {days !== null && <span>{ad.active ? 'rodando há' : 'rodou'} <strong>{days} {days === 1 ? 'dia' : 'dias'}</strong></span>}
-        {ad.impressions_text && <span className="muted">· {ad.impressions_text} impressões</span>}
+        {ad.reach !== null && ad.impressions_text && <span className="muted">{ad.impressions_text} impressões</span>}
         {ad.variations && ad.variations > 1 ? <span className="muted">· {ad.variations} variações</span> : null}
       </div>
       <p className="muted text-xs">Início {ad.started_on ? fmtDay(ad.started_on) : '—'}{ad.ended_on ? ` · fim ${fmtDay(ad.ended_on)}` : ''}{ad.platforms.length ? ` · ${ad.platforms.map(p => PLATFORM[p] ?? p).join(', ')}` : ''}</p>
@@ -124,14 +134,20 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
   const active = ads.filter(a => a.active).length;
   const updated = ads.map(a => a.last_seen_at).filter(Boolean).sort().at(-1);
   const reachActive = ads.filter(a => a.active && a.reach !== null).reduce((n, a) => n + (a.reach ?? 0), 0);
+  const oldestDays = ads.filter(a => a.active).map(a => daysRunning(a)).filter((d): d is number => d !== null);
+  const oldest = oldestDays.length ? Math.max(...oldestDays) : null;
   return <div className="grid gap-4">
+    <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
+        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Alcance dos ativos</p><p className="text-3xl font-bold">{reachActive > 0 ? num(reachActive) : '—'}</p><p className="muted text-xs">pessoas</p></div>
+        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Mais antigo ativo</p><p className="text-3xl font-bold">{oldest ?? '—'}</p><p className="muted text-xs">{oldest === 1 ? 'dia rodando' : 'dias rodando'}</p></div>
+        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Anúncios ativos</p><p className="text-3xl font-bold">{active}</p><p className="muted text-xs">de {ads.length} encontrados</p></div>
+      </div>
     <section className="settings-section">
       <h2>Páginas na Biblioteca</h2>
       <ul className="grid gap-1 text-sm">{pages.map(p => <li key={p.page_id} className="flex flex-wrap items-center gap-2">
         <strong>{p.page_name || p.page_id}</strong><span className="muted">{p.active_ads ?? '—'} anúncios ativos{p.currency ? ` · ${p.currency}` : ''}</span>
         <a href={p.library_url || `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${p.page_id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">abrir<ExternalLink size={12} /></a>
       </li>)}</ul>
-      {reachActive > 0 && <p className="text-sm">Alcance somado dos anúncios ativos: <strong>{num(reachActive)}</strong> pessoas</p>}
       {daily.length > 0 && <><h3>Anúncios ativos por dia</h3><div className="flex flex-wrap gap-2 text-xs">{daily.slice(0, 14).map(d => <span key={d.day} className="rounded border px-2 py-1"><span className="muted">{fmtDay(d.day)}</span> <strong>{d.active_ads}</strong></span>)}</div></>}
       <p className="muted text-xs">{updated ? `Atualizado em ${new Date(updated).toLocaleString('pt-BR')}` : 'Detalhes dos anúncios ainda não puxados.'} Capas e vídeos tocam direto da Meta; o link é renovado na atualização diária.</p>
     </section>
