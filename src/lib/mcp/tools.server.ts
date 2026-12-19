@@ -377,12 +377,14 @@ export const tools: Tool[] = [
     if (r.error) throw new ToolError(r.error.message);
     return { total: r.count, links: r.data };
   }),
+  T('validar_origem_spy', 'Validar anúncio de origem do SPY', 'write', 'Registra se o anúncio que o spy viu no Instagram foi achado na Biblioteca. "confirmada" exige o library_ad_id (já registrado na oferta) e confirma que a Biblioteca é a certa; "a_conferir" quando há dúvida; "nao_encontrada" quando nenhum anúncio bate.', { id: id('da oferta SPY'), resultado: z.enum(['confirmada', 'a_conferir', 'nao_encontrada']), library_ad_id: z.string().regex(/^\d*$/).default('').describe('ID do anúncio de origem na Biblioteca'), observacao: z.string().max(2000).default('').describe('Como foi validado (texto igual, imagem igual, data...)') }, async (a, { db }) =>
+    ({ validacao: await get(db.rpc('set_spy_offer_origin', { target_spy: a.id, result: a.resultado, library_ad: a.library_ad_id, observation: a.observacao })) })),
   T('revisar_oferta_spy', 'Aprovar ou reprovar oferta do SPY', 'write', 'Decide uma oferta da fila de aprovação. Reprovada é arquivada (some do painel, mas continua guardada para o spy não capturar de novo). Só administradores.', { id: id('da oferta SPY'), decisao: z.enum(['aprovada', 'reprovada']) }, async (a, { db }) => {
     await get(db.rpc('review_spy_offer', { target_spy: a.id, decision: a.decisao }));
     return { id: a.id, decisao: a.decisao };
   }),
   T('listar_fila_spy', 'Fila de aprovação do SPY', 'read', 'Ofertas capturadas automaticamente que esperam aprovação, com páginas e anúncios ativos.', { limite: limit, pagina: page }, async (a, { db }) => {
-    const r = await range(db.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,ai_tags,relevance_score,first_seen_at,spy_offer_pages(page_id,page_name,active_ads,library_url)', { count: 'exact' }).eq('review_status', 'pendente').order('first_seen_at', { ascending: false }), a);
+    const r = await range(db.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,ai_tags,relevance_score,first_seen_at,origin_status,origin_ad_id,spy_offer_pages(page_id,page_name,active_ads,library_url)', { count: 'exact' }).eq('review_status', 'pendente').order('first_seen_at', { ascending: false }), a);
     if (r.error) throw new ToolError(r.error.message);
     return { total: r.count, fila: r.data };
   }),

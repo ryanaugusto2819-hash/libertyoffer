@@ -72,3 +72,11 @@ O trabalhador do PC repete:
 4. `concluir_link_spy` com `ok: true` e o `spy_offer_id` (ou `ok: false` e `erro`).
 
 Link preso em "processando" por mais de 30 min volta para a fila sozinho (até 3 tentativas).
+
+## Validação do anúncio de origem
+
+Depois de achar a Biblioteca, o agente procura entre os anúncios da oferta o que o spy viu no Instagram e registra com `validar_origem_spy`:
+- `confirmada` + `library_ad_id` → Biblioteca certa; a Fila mostra "rodando há N dias" pelo início daquele anúncio.
+- `a_conferir` → candidatos parecidos, sem certeza.
+- `nao_encontrada` → nenhum anúncio bate (Biblioteca pode estar errada).
+O anúncio precisa já estar registrado na oferta (`registrar_captura_spy` com `anuncios`).

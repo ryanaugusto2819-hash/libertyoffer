@@ -15,6 +15,18 @@ import { Empty, Field, Modal, errorMessage } from './common';
 const KIND_LABEL = { instagram: 'Instagram', biblioteca: 'Biblioteca de Anúncios', whatsapp: 'WhatsApp', outro: 'Outro' } as const;
 const STATUS_LABEL: Record<string, string> = { aguardando: 'Na fila', processando: 'Processando', concluida: 'Concluído', erro: 'Erro' };
 
+const ORIGIN_LABEL: Record<string, string> = { confirmada: 'Biblioteca confirmada', a_conferir: 'Biblioteca a conferir', nao_encontrada: 'Anúncio de origem não encontrado' };
+function OriginBadge({ status, notes, origin }: { status: string; notes: string; origin?: { library_ad_id: string; started_on: string | null; snapshot_url: string } | undefined }) {
+  if (!status) return <span className="muted text-xs">Anúncio de origem ainda não validado</span>;
+  const days = origin?.started_on ? Math.max(0, Math.round((Date.now() - new Date(origin.started_on + 'T00:00:00').getTime()) / 86_400_000)) : null;
+  return <div className="text-xs flex flex-wrap items-center gap-2">
+    <span className={`rounded border px-2 py-0.5 ${status === 'confirmada' ? 'border-emerald-500 text-emerald-600' : status === 'a_conferir' ? 'border-amber-500 text-amber-600' : 'border-destructive text-destructive'}`}>{ORIGIN_LABEL[status] ?? status}</span>
+    {origin && <a href={origin.snapshot_url || `https://www.facebook.com/ads/library/?id=${origin.library_ad_id}`} target="_blank" rel="noreferrer" className="underline inline-flex items-center gap-1">anúncio de origem<ExternalLink size={12} /></a>}
+    {days !== null && <span>rodando há {days} {days === 1 ? 'dia' : 'dias'}</span>}
+    {notes && <span className="muted">· {notes}</span>}
+  </div>;
+}
+
 export function useSpyQueue() {
   const get = useServerFn(getSpyQueue);
   return useQuery({ queryKey: ['spy-queue'], queryFn: () => get(), refetchInterval: 30_000 });
@@ -74,6 +86,7 @@ export function SpyQueuePanel({ open, setOpen, isAdmin }: { open: boolean; setOp
               <span>{pages.length} {pages.length === 1 ? 'página' : 'páginas'} · {ads} anúncios ativos</span>
               {pages.filter(p => p.library_url).map(p => <a key={p.library_url} href={p.library_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{p.page_name || 'Biblioteca'}<ExternalLink size={12} /></a>)}
             </div>
+            <OriginBadge status={o.origin_status} notes={o.origin_notes} origin={q.data.origins.find(x => x.spy_offer_id === o.id)} />
             {isAdmin && <div className="flex gap-2"><Button size="sm" disabled={busy === o.id} onClick={() => decide(o.id, 'aprovada')}><Check />Aprovar</Button><Button size="sm" variant="outline" disabled={busy === o.id} onClick={() => decide(o.id, 'reprovada')}><X />Reprovar</Button></div>}
           </article>;
         })}

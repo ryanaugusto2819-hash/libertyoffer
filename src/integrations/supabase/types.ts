@@ -951,6 +951,10 @@ export type Database = {
           ai_tags: Json
           relevance_score: number | null
           first_seen_at: string
+          origin_status: string
+          origin_ad_id: string
+          origin_checked_at: string | null
+          origin_notes: string
         }
         Insert: {
           archived?: boolean
@@ -981,6 +985,10 @@ export type Database = {
           ai_tags?: Json
           relevance_score?: number | null
           first_seen_at?: string
+          origin_status?: string
+          origin_ad_id?: string
+          origin_checked_at?: string | null
+          origin_notes?: string
         }
         Update: {
           archived?: boolean
@@ -1011,6 +1019,10 @@ export type Database = {
           ai_tags?: Json
           relevance_score?: number | null
           first_seen_at?: string
+          origin_status?: string
+          origin_ad_id?: string
+          origin_checked_at?: string | null
+          origin_notes?: string
         }
         Relationships: [
           {
@@ -1287,6 +1299,10 @@ export type Database = {
       review_spy_offer: {
         Args: { decision: string; target_spy: string }
         Returns: undefined
+      }
+      set_spy_offer_origin: {
+        Args: { library_ad?: string; observation?: string; result: string; target_spy: string }
+        Returns: Json
       }
       set_spy_offer_status: {
         Args: { new_status: string; target_spy: string }

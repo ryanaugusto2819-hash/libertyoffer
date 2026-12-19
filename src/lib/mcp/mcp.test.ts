@@ -74,6 +74,11 @@ group('mcp', () => {
     await run('concluir_link_spy', { id: A, ok: false, erro: 'Instagram pediu login' });
     expect(calls.at(-1)).toEqual({ rpc: 'finish_spy_job', args: { target: A, ok: false, result_offer: null, message: 'Instagram pediu login' } });
   });
+  it('valida o anúncio de origem pela função do banco', async () => {
+    await run('validar_origem_spy', { id: A, resultado: 'confirmada', library_ad_id: '1531171235544748', observacao: 'texto igual' });
+    expect(calls.at(-1)).toEqual({ rpc: 'set_spy_offer_origin', args: { target_spy: A, result: 'confirmada', library_ad: '1531171235544748', observation: 'texto igual' } });
+    expect((await run('validar_origem_spy', { id: A, resultado: 'talvez' })).result.isError).toBe(true);
+  });
   it('bloqueia endereços internos', async () => {
     for (const ip of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '192.168.0.1', '172.20.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1']) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ['8.8.8.8', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);

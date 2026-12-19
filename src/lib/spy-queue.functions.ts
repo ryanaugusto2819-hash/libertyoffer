@@ -14,7 +14,7 @@ export const addSpyLink = createServerFn({ method: 'POST' }).middleware([require
 export const getSpyQueue = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const s = context.supabase;
   const [pending, jobs] = await Promise.all([
-    s.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,first_seen_at').eq('review_status', 'pendente').eq('archived', false).order('first_seen_at', { ascending: false }).limit(100),
+    s.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,first_seen_at,origin_status,origin_ad_id,origin_notes').eq('review_status', 'pendente').eq('archived', false).order('first_seen_at', { ascending: false }).limit(100),
     s.from('spy_jobs').select('id,url,kind,status,error,spy_offer_id,created_at,finished_at').order('created_at', { ascending: false }).limit(30),
   ]);
   if (pending.error) throw new Error(pending.error.message);
@@ -23,7 +23,9 @@ export const getSpyQueue = createServerFn({ method: 'GET' }).middleware([require
   const ids = pending.data.map(o => o.id);
   const pages = ids.length ? await (s as any).from('spy_offer_pages').select('spy_offer_id,page_name,active_ads,library_url').in('spy_offer_id', ids) : { data: [], error: null };
   if (pages.error) throw new Error(pages.error.message);
-  return { pending: pending.data, jobs: jobs.data, pages: (pages.data ?? []) as { spy_offer_id: string; page_name: string; active_ads: number | null; library_url: string }[] };
+  const origins = ids.length ? await (s as any).from('spy_library_ads').select('spy_offer_id,library_ad_id,started_on,snapshot_url').in('spy_offer_id', ids).eq('is_origin', true) : { data: [], error: null };
+  if (origins.error) throw new Error(origins.error.message);
+  return { pending: pending.data, jobs: jobs.data, pages: (pages.data ?? []) as { spy_offer_id: string; page_name: string; active_ads: number | null; library_url: string }[], origins: (origins.data ?? []) as { spy_offer_id: string; library_ad_id: string; started_on: string | null; snapshot_url: string }[] };
 });
 
 export const reviewSpyOffer = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid(), decision: z.enum(['aprovada', 'reprovada']) }).parse(v)).handler(async ({ data, context }) => {
