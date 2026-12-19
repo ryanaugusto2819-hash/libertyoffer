@@ -5,7 +5,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Download, ExternalLink, LoaderCircle, Play } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { getSpyLibrary, type SpyLibraryAd } from '@/lib/spy-library.functions';
+import { getSpyLibrary, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
 import { Button } from '@/components/ui/button';
 import { Empty, errorMessage } from './common';
 
@@ -33,6 +33,37 @@ async function downloadCreative(ad: SpyLibraryAd) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+const num = (n: number) => n.toLocaleString('pt-BR');
+const LOCAL_TIPO: Record<string, string> = { COUNTRY: 'país', REGION: 'estado', CITY: 'cidade', MUNICIPALITY: 'município', NEIGHBORHOOD: 'bairro', ZIP: 'CEP', SUBCITY: 'distrito' };
+
+// Público do anúncio ("Transparência por localização" da Biblioteca): alcance, gênero, idade, regiões e alcance por idade.
+function Audience({ reach, aud }: { reach: number | null; aud: SpyAudience }) {
+  const [open, setOpen] = useState(false);
+  const faixas = (aud.alcance_por_idade ?? []).map(f => ({ ...f, total: (f.homens ?? 0) + (f.mulheres ?? 0) + (f.outros ?? 0) }));
+  const max = Math.max(1, ...faixas.map(f => f.total));
+  const incl = (aud.locais ?? []).filter(l => !l.excluido); const excl = (aud.locais ?? []).filter(l => l.excluido);
+  if (reach === null && !aud.genero && !faixas.length && !incl.length) return null;
+  const idade = aud.idade_min ? `${aud.idade_min}–${aud.idade_max ?? '65+'} anos` : '';
+  return <div className="rounded border p-2 grid gap-1 text-xs">
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      {reach !== null && <span>Alcance <strong>{num(reach)}</strong></span>}
+      {aud.genero && <span>{aud.genero}</span>}
+      {idade && <span>{idade}</span>}
+      {incl.length > 0 && <span className="muted">{incl.slice(0, 2).map(l => l.nome).join(', ')}{incl.length > 2 ? ` +${incl.length - 2}` : ''}</span>}
+    </div>
+    {(faixas.length > 0 || (aud.locais ?? []).length > 0) && <button type="button" className="underline justify-self-start" onClick={() => setOpen(v => !v)}>{open ? 'esconder público' : 'ver público e regiões'}</button>}
+    {open && <div className="grid gap-2 pt-1">
+      {faixas.length > 0 && <div className="grid gap-1">{faixas.map(f => <div key={f.faixa} className="grid grid-cols-[48px_1fr_auto] items-center gap-2">
+        <span className="muted">{f.faixa}</span>
+        <span className="h-2 rounded bg-muted overflow-hidden"><span className="block h-full bg-primary" style={{ width: `${(f.total / max) * 100}%` }} /></span>
+        <span title={[f.mulheres !== null && `Mulheres ${num(f.mulheres)}`, f.homens !== null && `Homens ${num(f.homens)}`, f.outros !== null && `Outros ${num(f.outros)}`].filter(Boolean).join(' · ')}>{num(f.total)}</span>
+      </div>)}</div>}
+      {incl.length > 0 && <p><span className="muted">Incluiu:</span> {incl.map(l => `${l.nome}${LOCAL_TIPO[l.tipo] ? ` (${LOCAL_TIPO[l.tipo]})` : ''}`).join('; ')}</p>}
+      {excl.length > 0 && <p><span className="muted">Excluiu:</span> {excl.map(l => l.nome).join('; ')}</p>}
+    </div>}
+  </div>;
+}
+
 function AdCard({ ad }: { ad: SpyLibraryAd }) {
   const [playing, setPlaying] = useState(false); const [broken, setBroken] = useState(false); const [busy, setBusy] = useState(false); const [more, setMore] = useState(false);
   const days = daysRunning(ad);
@@ -57,6 +88,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
         {ad.variations && ad.variations > 1 ? <span className="muted">· {ad.variations} variações</span> : null}
       </div>
       <p className="muted text-xs">Início {ad.started_on ? fmtDay(ad.started_on) : '—'}{ad.ended_on ? ` · fim ${fmtDay(ad.ended_on)}` : ''}{ad.platforms.length ? ` · ${ad.platforms.map(p => PLATFORM[p] ?? p).join(', ')}` : ''}</p>
+      <Audience reach={ad.reach} aud={ad.demographics ?? {}} />
       {ad.body_text && <p className={`whitespace-pre-wrap break-words ${more ? '' : 'line-clamp-4'}`}>{ad.body_text}</p>}
       {ad.body_text.length > 200 && <button type="button" className="text-xs underline justify-self-start" onClick={() => setMore(v => !v)}>{more ? 'ver menos' : 'ver mais'}</button>}
       <p className="muted text-xs">{[ad.title, ad.cta_text && `Botão: ${ad.cta_text}`].filter(Boolean).join(' · ') || '—'}</p>
@@ -76,10 +108,11 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
   if (q.isError) return <Empty title="Não foi possível carregar a Biblioteca" description={q.error.message} />;
   const { pages, ads, daily } = q.data;
   if (!pages.length && !ads.length) return <Empty title="Biblioteca ainda não encontrada" description="Quando a página do anunciante for achada, os anúncios aparecem aqui e são atualizados 1x por dia." />;
-  // Origem primeiro, depois os que rodam há mais tempo (costumam ser os que vendem).
-  const sorted = [...ads].filter(a => !onlyActive || a.active).sort((a, b) => Number(b.is_origin) - Number(a.is_origin) || (daysRunning(b) ?? -1) - (daysRunning(a) ?? -1));
+  // Origem primeiro, depois os de maior alcance e os que rodam há mais tempo.
+  const sorted = [...ads].filter(a => !onlyActive || a.active).sort((a, b) => Number(b.is_origin) - Number(a.is_origin) || (b.reach ?? -1) - (a.reach ?? -1) || (daysRunning(b) ?? -1) - (daysRunning(a) ?? -1));
   const active = ads.filter(a => a.active).length;
   const updated = ads.map(a => a.last_seen_at).filter(Boolean).sort().at(-1);
+  const reachActive = ads.filter(a => a.active && a.reach !== null).reduce((n, a) => n + (a.reach ?? 0), 0);
   return <div className="grid gap-4">
     <section className="settings-section">
       <h2>Páginas na Biblioteca</h2>
@@ -87,6 +120,7 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
         <strong>{p.page_name || p.page_id}</strong><span className="muted">{p.active_ads ?? '—'} anúncios ativos{p.currency ? ` · ${p.currency}` : ''}</span>
         <a href={p.library_url || `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${p.page_id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">abrir<ExternalLink size={12} /></a>
       </li>)}</ul>
+      {reachActive > 0 && <p className="text-sm">Alcance somado dos anúncios ativos: <strong>{num(reachActive)}</strong> pessoas</p>}
       {daily.length > 0 && <><h3>Anúncios ativos por dia</h3><div className="flex flex-wrap gap-2 text-xs">{daily.slice(0, 14).map(d => <span key={d.day} className="rounded border px-2 py-1"><span className="muted">{fmtDay(d.day)}</span> <strong>{d.active_ads}</strong></span>)}</div></>}
       <p className="muted text-xs">{updated ? `Atualizado em ${new Date(updated).toLocaleString('pt-BR')}` : 'Detalhes dos anúncios ainda não puxados.'} Capas e vídeos tocam direto da Meta; o link é renovado na atualização diária.</p>
     </section>
