@@ -114,6 +114,36 @@ const perfFields = {
 };
 const partial = (shape: any) => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, (v as z.ZodType).optional()])) as any;
 
+// Pacote da captura do SPY (ver docs/spy-fluxo-formato.md). Tudo opcional: cada etapa manda o que tem.
+const digits = (d: string) => z.string().regex(/^\d+$/, 'Só números').describe(d);
+const spyCaptureShape = {
+  oferta: z.object({
+    spy_offer_id: z.uuid().optional().describe('Quando já se sabe qual oferta é'),
+    nome: z.string().max(200).optional(), page_name: z.string().max(200).optional().describe('Nome/@ do perfil no Instagram'),
+    ad_text: z.string().max(5000).optional().describe('Texto do anúncio'), whatsapp_phone: z.string().max(40).optional().describe('Número do WhatsApp do anunciante (qualquer formato)'),
+    whatsapp_prefill: z.string().max(1000).optional().describe('Mensagem pronta do anúncio'), search_term: z.string().max(200).optional().describe('Termo usado no aquecimento'),
+    source: z.enum(['nativo', 'biblioteca', 'manual']).optional(), nicho: z.string().max(100).optional(), produto: z.string().max(200).optional(),
+    pais: z.string().max(40).optional().describe('BR, MX... (define o DDI de números sem +)'), idioma: z.string().max(40).optional(),
+    library_url: z.string().max(2000).optional(), notas: z.string().max(5000).optional(), ai_tags: z.record(z.string(), z.unknown()).optional().describe('Tags da IA (nicho, ângulo, preço...)'),
+  }).optional(),
+  paginas: z.array(z.object({
+    page_id: digits('ID da página no Facebook'), page_name: z.string().max(200).optional(), library_url: z.string().max(2000).optional(),
+    active_ads: z.int().min(0).optional().describe('Anúncios ativos na página'), currency: z.string().max(10).optional(),
+  })).max(50).optional(),
+  anuncios: z.array(z.object({
+    library_ad_id: digits('ID do anúncio na Biblioteca'), page_id: z.string().max(40).optional(), title: z.string().max(500).optional(),
+    snapshot_url: z.string().max(2000).optional(), started_on: day('Início da veiculação').optional(), active: z.boolean().optional(),
+    reach: z.int().min(0).optional().describe('Alcance'), demographics: z.record(z.string(), z.unknown()).optional().describe('Segmentação: idade, gênero, local'),
+    file_id: z.uuid().optional().describe('Vídeo/imagem já enviado com preparar_envio/concluir_envio (spy_offer_id, seção ads)'),
+  })).max(500).optional(),
+  fluxo: z.array(z.object({
+    position: z.int().min(1), sender: z.enum(['anunciante', 'cliente']),
+    kind: z.enum(['texto', 'audio', 'imagem', 'video', 'documento', 'link', 'contato', 'localizacao']),
+    content: z.string().max(5000).optional(), transcript: z.string().max(10000).optional(), file_id: z.uuid().optional(),
+    delay_seconds: z.int().min(0).optional(), trigger: z.enum(['sequencia', 'resposta_cliente']).optional(), notes: z.string().max(1000).optional(),
+  })).max(200).optional().describe('Fluxo completo do WhatsApp; substitui o anterior'),
+};
+
 const T = (name: string, title: string, kind: Tool['kind'], description: string, shape: any, run: Tool['run'], external = false): Tool =>
   ({ name, title, kind, description, input: z.strictObject(shape), run, external });
 
@@ -323,6 +353,28 @@ export const tools: Tool[] = [
     ({ id: a.id, status: a.status, oferta_operacional_id: await get(db.rpc('set_spy_offer_status', { target_spy: a.id, new_status: a.status })) })),
   T('excluir_oferta_spy', 'Excluir oferta SPY', 'delete', 'Exclui DEFINITIVAMENTE uma oferta SPY com anúncios, transcrições e arquivos.', { id: id('da oferta SPY'), confirmation_name: str('Nome exato da oferta SPY') }, async (a, ctx) =>
     removeFiles(ctx, await get(ctx.db.rpc('delete_spy_offer', { target_spy_offer: a.id, confirmation_name: a.confirmation_name })))),
+  // ---------- SPY automático (celular + Biblioteca de Anúncios) ----------
+  T('registrar_captura_spy', 'Registrar captura do SPY', 'write', 'Grava o que o spy, o agente da Biblioteca ou um script coletou. Junta na oferta já existente (pelo spy_offer_id, número do WhatsApp, página conhecida ou nome + texto do anúncio) em vez de duplicar. Oferta nova entra como "pendente" na fila de aprovação. Campos vazios não apagam dados. Envie só os blocos que tiver.', spyCaptureShape, async (a, { db }) =>
+    ({ resultado: await get(db.rpc('ingest_spy_capture', { payload: a })) })),
+  T('revisar_oferta_spy', 'Aprovar ou reprovar oferta do SPY', 'write', 'Decide uma oferta da fila de aprovação. Reprovada é arquivada (some do painel, mas continua guardada para o spy não capturar de novo). Só administradores.', { id: id('da oferta SPY'), decisao: z.enum(['aprovada', 'reprovada']) }, async (a, { db }) => {
+    await get(db.rpc('review_spy_offer', { target_spy: a.id, decision: a.decisao }));
+    return { id: a.id, decisao: a.decisao };
+  }),
+  T('listar_fila_spy', 'Fila de aprovação do SPY', 'read', 'Ofertas capturadas automaticamente que esperam aprovação, com páginas e anúncios ativos.', { limite: limit, pagina: page }, async (a, { db }) => {
+    const r = await range(db.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,ai_tags,relevance_score,first_seen_at,spy_offer_pages(page_id,page_name,active_ads,library_url)', { count: 'exact' }).eq('review_status', 'pendente').order('first_seen_at', { ascending: false }), a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, fila: r.data };
+  }),
+  T('obter_biblioteca_spy', 'Biblioteca da oferta SPY', 'read', 'Páginas, anúncios da Biblioteca, fluxo do WhatsApp e histórico diário de uma oferta SPY.', { id: id('da oferta SPY') }, async (a, { db }) => {
+    const offer = await one(db.from('spy_offers').select('*').eq('id', a.id), 'Oferta SPY');
+    const [pages, ads, flow, daily] = await Promise.all([
+      get(db.from('spy_offer_pages').select('*').eq('spy_offer_id', a.id).order('active_ads', { ascending: false, nullsFirst: false })),
+      get(db.from('spy_library_ads').select('*').eq('spy_offer_id', a.id).order('started_on', { ascending: true })),
+      get(db.from('spy_flow_steps').select('*').eq('spy_offer_id', a.id).order('position')),
+      get(db.from('spy_offer_daily').select('*').eq('spy_offer_id', a.id).order('day', { ascending: false }).limit(60)),
+    ]);
+    return { oferta_spy: offer, paginas: pages, anuncios_biblioteca: ads, fluxo_whatsapp: flow, historico_diario: daily };
+  }),
   T('criar_anuncio_spy', 'Salvar anúncio SPY', 'write', 'Salva um anúncio pesquisado. O vídeo entra depois, com enviar_arquivo e spy_id.', { ...partial(spyAdFields), name: spyAdFields.name }, async (a, { db }) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const { id: _id, ...v } = spySchema.parse({ platform: '', original_url: '', library_url: '', copy: '', hook: '', cta: '', country: '', language: 'Português', niche: '', product: '', offer_id: null, spy_offer_id: null, captured_at: today, notes: '', tags: [], ...a });

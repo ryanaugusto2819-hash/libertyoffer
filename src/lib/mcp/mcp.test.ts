@@ -54,6 +54,16 @@ group('mcp', () => {
     expect((await run('editar_anuncio_spy', { id: A, hook: 'novo' }, { spy_references: spy })).result.isError).toBe(false);
     expect(calls.at(-1).payload.created_by).toBeUndefined();
   });
+  it('registra captura do SPY pela função do banco e valida o pacote', async () => {
+    const pacote = { oferta: { page_name: 'Helena', ad_text: 'PAGUE SOMENTE NA ENTREGA', whatsapp_phone: '(11) 99999-8888', pais: 'BR' }, paginas: [{ page_id: '544261512107297', active_ads: 66 }], anuncios: [{ library_ad_id: '4669353266642743', reach: 12500 }] };
+    const ok: any = await run('registrar_captura_spy', pacote, { 'rpc:ingest_spy_capture': { spy_offer_id: A, criada: true } });
+    expect(ok.result.isError).toBeFalsy();
+    expect(calls.at(-1)).toEqual({ rpc: 'ingest_spy_capture', args: { payload: pacote } });
+    const bad: any = await run('registrar_captura_spy', { paginas: [{ page_id: 'abc' }] });
+    expect(bad.result.isError).toBe(true);
+    await run('revisar_oferta_spy', { id: A, decisao: 'reprovada' });
+    expect(calls.at(-1)).toEqual({ rpc: 'review_spy_offer', args: { target_spy: A, decision: 'reprovada' } });
+  });
   it('bloqueia endereços internos', async () => {
     for (const ip of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '192.168.0.1', '172.20.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1']) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ['8.8.8.8', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);
