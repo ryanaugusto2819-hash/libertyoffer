@@ -83,6 +83,7 @@ export function SpyQueuePanel({ open, setOpen, isAdmin }: { open: boolean; setOp
             {o.ad_text && <p className="text-sm line-clamp-3 whitespace-pre-wrap">{o.ad_text}</p>}
             <div className="muted text-xs flex flex-wrap gap-x-4 gap-y-1">
               {o.whatsapp_phone && <span>WhatsApp {o.whatsapp_phone}</span>}
+              {o.post_url && <a href={o.post_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Post no Instagram<ExternalLink size={12} /></a>}
               <span>{pages.length} {pages.length === 1 ? 'página' : 'páginas'} · {ads} anúncios ativos</span>
               {pages.filter(p => p.library_url).map(p => <a key={p.library_url} href={p.library_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{p.page_name || 'Biblioteca'}<ExternalLink size={12} /></a>)}
             </div>

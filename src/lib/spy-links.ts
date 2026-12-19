@@ -19,7 +19,7 @@ export function detectSpyLinkKind(raw: string): SpyLinkKind {
 /** Tira espaços e parâmetros de rastreio do Instagram (igsh, utm_*), para o mesmo link não entrar duas vezes. */
 export function cleanSpyLink(raw: string): string {
   const u = new URL(raw.trim());
-  for (const k of [...u.searchParams.keys()]) if (k === 'igsh' || k === 'igshid' || k.startsWith('utm_')) u.searchParams.delete(k);
+  for (const k of [...u.searchParams.keys()]) if (k === 'igsh' || k === 'igshid' || k === 'knvt' || k === 'jplx' || k.startsWith('utm_')) u.searchParams.delete(k);
   u.hash = '';
   return u.toString();
 }

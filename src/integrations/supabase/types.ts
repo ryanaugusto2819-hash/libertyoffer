@@ -952,6 +952,7 @@ export type Database = {
           relevance_score: number | null
           first_seen_at: string
           origin_status: string
+          post_url: string
           origin_ad_id: string
           origin_checked_at: string | null
           origin_notes: string
@@ -986,6 +987,7 @@ export type Database = {
           relevance_score?: number | null
           first_seen_at?: string
           origin_status?: string
+          post_url?: string
           origin_ad_id?: string
           origin_checked_at?: string | null
           origin_notes?: string
@@ -1020,6 +1022,7 @@ export type Database = {
           relevance_score?: number | null
           first_seen_at?: string
           origin_status?: string
+          post_url?: string
           origin_ad_id?: string
           origin_checked_at?: string | null
           origin_notes?: string

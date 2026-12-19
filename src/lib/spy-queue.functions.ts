@@ -14,7 +14,7 @@ export const addSpyLink = createServerFn({ method: 'POST' }).middleware([require
 export const getSpyQueue = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const s = context.supabase;
   const [pending, jobs] = await Promise.all([
-    s.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,first_seen_at,origin_status,origin_ad_id,origin_notes').eq('review_status', 'pendente').eq('archived', false).order('first_seen_at', { ascending: false }).limit(100),
+    s.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,first_seen_at,origin_status,origin_ad_id,origin_notes,post_url').eq('review_status', 'pendente').eq('archived', false).order('first_seen_at', { ascending: false }).limit(100),
     s.from('spy_jobs').select('id,url,kind,status,error,spy_offer_id,created_at,finished_at').order('created_at', { ascending: false }).limit(30),
   ]);
   if (pending.error) throw new Error(pending.error.message);

@@ -125,7 +125,7 @@ const spyCaptureShape = {
     whatsapp_prefill: z.string().max(1000).optional().describe('Mensagem pronta do anúncio'), search_term: z.string().max(200).optional().describe('Termo usado no aquecimento'),
     source: z.enum(['nativo', 'biblioteca', 'manual']).optional(), nicho: z.string().max(100).optional(), produto: z.string().max(200).optional(),
     pais: z.string().max(40).optional().describe('BR, MX... (define o DDI de números sem +)'), idioma: z.string().max(40).optional(),
-    library_url: z.string().max(2000).optional(), notas: z.string().max(5000).optional(), ai_tags: z.record(z.string(), z.unknown()).optional().describe('Tags da IA (nicho, ângulo, preço...)'),
+    library_url: z.string().max(2000).optional(), post_url: z.string().max(2000).optional().describe('Link do post/anúncio no Instagram (a IA pega a capa do vídeo por ele)'), notas: z.string().max(5000).optional(), ai_tags: z.record(z.string(), z.unknown()).optional().describe('Tags da IA (nicho, ângulo, preço...)'),
   }).optional(),
   paginas: z.array(z.object({
     page_id: digits('ID da página no Facebook'), page_name: z.string().max(200).optional(), library_url: z.string().max(2000).optional(),
@@ -355,8 +355,14 @@ export const tools: Tool[] = [
   T('excluir_oferta_spy', 'Excluir oferta SPY', 'delete', 'Exclui DEFINITIVAMENTE uma oferta SPY com anúncios, transcrições e arquivos.', { id: id('da oferta SPY'), confirmation_name: str('Nome exato da oferta SPY') }, async (a, ctx) =>
     removeFiles(ctx, await get(ctx.db.rpc('delete_spy_offer', { target_spy_offer: a.id, confirmation_name: a.confirmation_name })))),
   // ---------- SPY automático (celular + Biblioteca de Anúncios) ----------
-  T('registrar_captura_spy', 'Registrar captura do SPY', 'write', 'Grava o que o spy, o agente da Biblioteca ou um script coletou. Junta na oferta já existente (pelo spy_offer_id, número do WhatsApp, página conhecida ou nome + texto do anúncio) em vez de duplicar. Oferta nova entra como "pendente" na fila de aprovação. Campos vazios não apagam dados. Envie só os blocos que tiver.', spyCaptureShape, async (a, { db }) =>
-    ({ resultado: await get(db.rpc('ingest_spy_capture', { payload: a })) })),
+  T('registrar_captura_spy', 'Registrar captura do SPY', 'write', 'Grava o que o spy, o agente da Biblioteca ou um script coletou. Junta na oferta já existente (pelo spy_offer_id, número do WhatsApp, página conhecida ou nome + texto do anúncio) em vez de duplicar. Oferta nova entra como "pendente" na fila de aprovação. Campos vazios não apagam dados. Envie só os blocos que tiver.', spyCaptureShape, async (a, { db }) => {
+    const resultado = await get(db.rpc('ingest_spy_capture', { payload: a })) as { spy_offer_id?: string } | null;
+    const rawPost = (a.oferta?.post_url ?? '').trim();
+    const postUrl = /^https?:\/\//i.test(rawPost) ? cleanSpyLink(rawPost) : '';
+    // Guarda o link do post só se a oferta ainda não tinha um (o primeiro é o anúncio que o spy viu).
+    if (postUrl && resultado?.spy_offer_id) await get(db.from('spy_offers').update({ post_url: postUrl }).eq('id', resultado.spy_offer_id).eq('post_url', '').select('id'));
+    return { resultado };
+  }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default('') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas });
     const url = cleanSpyLink(v.url);
@@ -384,7 +390,7 @@ export const tools: Tool[] = [
     return { id: a.id, decisao: a.decisao };
   }),
   T('listar_fila_spy', 'Fila de aprovação do SPY', 'read', 'Ofertas capturadas automaticamente que esperam aprovação, com páginas e anúncios ativos.', { limite: limit, pagina: page }, async (a, { db }) => {
-    const r = await range(db.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,ai_tags,relevance_score,first_seen_at,origin_status,origin_ad_id,spy_offer_pages(page_id,page_name,active_ads,library_url)', { count: 'exact' }).eq('review_status', 'pendente').order('first_seen_at', { ascending: false }), a);
+    const r = await range(db.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,ai_tags,relevance_score,first_seen_at,origin_status,origin_ad_id,post_url,spy_offer_pages(page_id,page_name,active_ads,library_url)', { count: 'exact' }).eq('review_status', 'pendente').order('first_seen_at', { ascending: false }), a);
     if (r.error) throw new ToolError(r.error.message);
     return { total: r.count, fila: r.data };
   }),
