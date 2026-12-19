@@ -33,6 +33,7 @@ import { Route as AuthenticatedOfertasIdRouteImport } from './routes/_authentica
 import { Route as AuthenticatedSpyIndexRouteImport } from './routes/_authenticated/spy.index'
 import { Route as AuthenticatedSpyIdRouteImport } from './routes/_authenticated/spy.$id'
 import { Route as ApiSpyCoverIdRouteImport } from './routes/api/spy-cover/$id'
+import { Route as ApiSpyLibraryVideoIdRouteImport } from './routes/api/spy-library-video/$id'
 import { Route as ApiSpyTranscriptionIdRouteImport } from './routes/api/spy-transcription/$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -159,6 +160,11 @@ const ApiSpyCoverIdRoute = ApiSpyCoverIdRouteImport.update({
   path: '/api/spy-cover/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSpyLibraryVideoIdRoute = ApiSpyLibraryVideoIdRouteImport.update({
+  id: '/api/spy-library-video/$id',
+  path: '/api/spy-library-video/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSpyTranscriptionIdRoute = ApiSpyTranscriptionIdRouteImport.update({
   id: '/api/spy-transcription/$id',
   path: '/api/spy-transcription/$id',
@@ -186,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
+  '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
   '/demandas/': typeof AuthenticatedDemandasIndexRoute
   '/ofertas/': typeof AuthenticatedOfertasIndexRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
+  '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
   '/demandas': typeof AuthenticatedDemandasIndexRoute
   '/ofertas': typeof AuthenticatedOfertasIndexRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/_authenticated/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/_authenticated/spy/$id': typeof AuthenticatedSpyIdRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
+  '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
   '/_authenticated/demandas/': typeof AuthenticatedDemandasIndexRoute
   '/_authenticated/ofertas/': typeof AuthenticatedOfertasIndexRoute
@@ -265,6 +274,7 @@ export interface FileRouteTypes {
     | '/ofertas/$id'
     | '/spy/$id'
     | '/api/spy-cover/$id'
+    | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
     | '/demandas/'
     | '/ofertas/'
@@ -288,6 +298,7 @@ export interface FileRouteTypes {
     | '/ofertas/$id'
     | '/spy/$id'
     | '/api/spy-cover/$id'
+    | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
     | '/demandas'
     | '/ofertas'
@@ -315,6 +326,7 @@ export interface FileRouteTypes {
     | '/_authenticated/ofertas/$id'
     | '/_authenticated/spy/$id'
     | '/api/spy-cover/$id'
+    | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
     | '/_authenticated/demandas/'
     | '/_authenticated/ofertas/'
@@ -328,6 +340,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   ApiMcpRoute: typeof ApiMcpRoute
   ApiSpyCoverIdRoute: typeof ApiSpyCoverIdRoute
+  ApiSpyLibraryVideoIdRoute: typeof ApiSpyLibraryVideoIdRoute
   ApiSpyTranscriptionIdRoute: typeof ApiSpyTranscriptionIdRoute
 }
 
@@ -501,6 +514,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSpyCoverIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/spy-library-video/$id': {
+      id: '/api/spy-library-video/$id'
+      path: '/api/spy-library-video/$id'
+      fullPath: '/api/spy-library-video/$id'
+      preLoaderRoute: typeof ApiSpyLibraryVideoIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/spy-transcription/$id': {
       id: '/api/spy-transcription/$id'
       path: '/api/spy-transcription/$id'
@@ -592,6 +612,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   ApiMcpRoute: ApiMcpRoute,
   ApiSpyCoverIdRoute: ApiSpyCoverIdRoute,
+  ApiSpyLibraryVideoIdRoute: ApiSpyLibraryVideoIdRoute,
   ApiSpyTranscriptionIdRoute: ApiSpyTranscriptionIdRoute,
 }
 export const routeTree = rootRouteImport

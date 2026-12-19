@@ -136,7 +136,13 @@ const spyCaptureShape = {
     snapshot_url: z.string().max(2000).optional(), started_on: day('Início da veiculação').optional(), active: z.boolean().optional(),
     reach: z.int().min(0).optional().describe('Alcance'), demographics: z.record(z.string(), z.unknown()).optional().describe('Segmentação: idade, gênero, local'),
     file_id: z.uuid().optional().describe('Vídeo/imagem já enviado com preparar_envio/concluir_envio (spy_offer_id, seção ads)'),
+    body_text: z.string().max(10000).optional().describe('Texto do anúncio'), cta_text: z.string().max(100).optional(), link_url: z.string().max(2000).optional(),
+    display_format: z.string().max(40).optional().describe('VIDEO, IMAGE, DCO...'), platforms: z.array(z.string().max(40)).max(10).optional(),
+    impressions_text: z.string().max(60).optional().describe('Faixa de impressões mostrada pela Biblioteca'), impressions_index: z.int().min(0).optional(),
+    cover_url: z.string().max(4000).optional().describe('Capa do vídeo/imagem (link da Meta)'), video_url: z.string().max(4000).optional().describe('Vídeo (link da Meta, vence em alguns dias)'),
+    ended_on: day('Fim da veiculação').optional(), variations: z.int().min(0).optional().describe('Quantas variações a Biblioteca agrupou'),
   })).max(500).optional(),
+  paginas_completas: z.array(z.string().regex(/^\d+$/)).max(50).optional().describe('Páginas puxadas por inteiro agora: anúncio delas que não veio mais fica inativo'),
   fluxo: z.array(z.object({
     position: z.int().min(1), sender: z.enum(['anunciante', 'cliente']),
     kind: z.enum(['texto', 'audio', 'imagem', 'video', 'documento', 'link', 'contato', 'localizacao']),
@@ -361,7 +367,17 @@ export const tools: Tool[] = [
     const postUrl = /^https?:\/\//i.test(rawPost) ? cleanSpyLink(rawPost) : '';
     // Guarda o link do post só se a oferta ainda não tinha um (o primeiro é o anúncio que o spy viu).
     if (postUrl && resultado?.spy_offer_id) await get(db.from('spy_offers').update({ post_url: postUrl }).eq('id', resultado.spy_offer_id).eq('post_url', '').select('id'));
-    return { resultado };
+    // Detalhes da Biblioteca (texto, capa, vídeo, impressões...) e anúncios que pararam.
+    const detalhes = (a.anuncios ?? []).filter((x: Record<string, unknown>) => ['body_text', 'cover_url', 'video_url', 'impressions_text', 'platforms', 'cta_text'].some(k => x[k] !== undefined));
+    let biblioteca = null;
+    if (resultado?.spy_offer_id && (detalhes.length || a.paginas_completas?.length))
+      biblioteca = await get(db.rpc('set_spy_library_details', { target_spy: resultado.spy_offer_id, ads: a.anuncios ?? [], full_pages: a.paginas_completas ?? [] }));
+    return { resultado, biblioteca };
+  }),
+  T('listar_paginas_biblioteca_spy', 'Páginas da Biblioteca para atualizar', 'read', 'Páginas do Facebook de todas as ofertas SPY ativas (não arquivadas), para o script do PC puxar os anúncios da Biblioteca 1x por dia.', { limite: z.int().min(1).max(500).default(200) }, async (a, { db }) => {
+    const r = await db.from('spy_offer_pages').select('spy_offer_id,page_id,page_name,library_url,active_ads,updated_at,spy_offers!inner(name,archived,review_status)').eq('spy_offers.archived', false).neq('spy_offers.review_status', 'reprovada').order('updated_at', { ascending: true }).limit(a.limite);
+    if (r.error) throw new ToolError(r.error.message);
+    return { paginas: (r.data ?? []).map(({ spy_offers: o, ...p }: any) => ({ ...p, oferta: o?.name ?? '' })) };
   }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default('') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas });
