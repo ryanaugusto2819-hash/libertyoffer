@@ -60,3 +60,15 @@ Regras de junção (função `ingest_spy_capture`):
 
 Campos vazios nunca apagam dados já salvos. Um anúncio da Biblioteca já ligado a outra oferta não é movido.
 Vídeos e prints: `preparar_envio` / `concluir_envio` com `spy_offer_id` e seção `ads`, depois o `file_id` vai no anúncio.
+
+## Links colados à mão (fila)
+
+Na Central de SPY: **Adicionar por link** (Instagram, Biblioteca de Anúncios ou wa.me) e **Fila** (ofertas pendentes + links enviados).
+O trabalhador do PC repete:
+
+1. `pegar_proximo_link_spy` → `{ link: { id, url, kind } }` ou `{ link: null }` (fila vazia: espera alguns minutos).
+2. Processa conforme `kind`: `instagram` abre no celular em nuvem; `biblioteca` abre no navegador; `whatsapp` abre o funil.
+3. `registrar_captura_spy` com `oferta.source = "manual"` → recebe `spy_offer_id`.
+4. `concluir_link_spy` com `ok: true` e o `spy_offer_id` (ou `ok: false` e `erro`).
+
+Link preso em "processando" por mais de 30 min volta para a fila sozinho (até 3 tentativas).

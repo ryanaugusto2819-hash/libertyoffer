@@ -18,6 +18,7 @@ import { PageHeader, Empty, Modal, Field, Status, errorMessage } from './common'
 import { SpyAds } from './spy';
 import { FilePanel } from './uploads';
 import { SpyCoverGenerator, SpyCoverImage } from './spy-cover';
+import { SpyQueueActions } from './spy-queue';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 
 const blank = { name: '', product: '', niche: '', country: '', language: 'Português', library_url: '', sales_url: '', whatsapp_url: '', notes: '', archived: false };
@@ -67,12 +68,12 @@ export function ResearchCover({ file }: { file: ReturnType<typeof useWorkspace>[
   return <div className="offer-image empty-product"><Layers3 size={34} /><span>Pesquisa de oferta</span></div>;
 }
 export function SpyOffers() {
-  const q = useOperations('spy'); const w = useWorkspace(); const canWrite = useCanWrite();
+  const q = useOperations('spy'); const w = useWorkspace(); const canWrite = useCanWrite(); const isAdmin = useIsAdmin();
   const [open, setOpen] = useState(false); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const [legacy, setLegacy] = useState(false);
-  const offers = (q.data?.spyOffers ?? []).filter(o => isSpyResearchOffer(o) && o.archived === archived && `${o.name} ${o.product} ${o.niche} ${o.country}`.toLowerCase().includes(search.toLowerCase()));
+  const offers = (q.data?.spyOffers ?? []).filter(o => isSpyResearchOffer(o) && o.review_status !== 'pendente' && o.archived === archived && `${o.name} ${o.product} ${o.niche} ${o.country}`.toLowerCase().includes(search.toLowerCase()));
   const ungrouped = q.data?.spy.filter(r => !r.spy_offer_id && !r.archived).length ?? 0;
   return <>
-    <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>} />
+    <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={<><SpyQueueActions canWrite={canWrite} isAdmin={isAdmin} />{canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>}</>} />
     <div className="filterbar"><div className="filter-search"><Search size={16} /><Input aria-label="Buscar ofertas SPY" placeholder="Buscar ofertas, produtos ou nichos…" value={search} onChange={e => setSearch(e.target.value)} /></div><Button variant={archived ? 'secondary' : 'ghost'} onClick={() => setArchived(!archived)}><Archive />Arquivadas</Button>{ungrouped > 0 && <Button variant="outline" onClick={() => setLegacy(true)}>Anúncios não agrupados · {ungrouped}</Button>}</div>
     <div className="section-heading"><span className="muted text-xs">{offers.length} ofertas pesquisadas</span></div>
     {q.isError ? <Empty title="Não foi possível carregar as ofertas" description={q.error.message} /> : q.isPending ? <Empty title="Carregando ofertas…" /> : !offers.length ? <Empty title="Nenhuma oferta encontrada" action={canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>} /> : <div className="offer-grid">{offers.map(o => {

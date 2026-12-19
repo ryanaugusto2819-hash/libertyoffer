@@ -64,6 +64,16 @@ group('mcp', () => {
     await run('revisar_oferta_spy', { id: A, decisao: 'reprovada' });
     expect(calls.at(-1)).toEqual({ rpc: 'review_spy_offer', args: { target_spy: A, decision: 'reprovada' } });
   });
+  it('fila de links: limpa, classifica e entrega ao trabalhador', async () => {
+    const add: any = await run('adicionar_link_spy', { url: 'https://www.instagram.com/reel/DAbc/?igsh=1' });
+    expect(add.result.isError).toBeFalsy();
+    expect(calls.at(-1)).toMatchObject({ table: 'spy_jobs', op: 'insert', payload: { url: 'https://www.instagram.com/reel/DAbc/', kind: 'instagram' } });
+    expect((await run('adicionar_link_spy', { url: 'javascript:alert(1)' })).result.isError).toBe(true);
+    const next: any = await run('pegar_proximo_link_spy', {}, { 'rpc:claim_spy_job': [] });
+    expect(JSON.parse(next.result.content[0].text)).toEqual({ link: null });
+    await run('concluir_link_spy', { id: A, ok: false, erro: 'Instagram pediu login' });
+    expect(calls.at(-1)).toEqual({ rpc: 'finish_spy_job', args: { target: A, ok: false, result_offer: null, message: 'Instagram pediu login' } });
+  });
   it('bloqueia endereços internos', async () => {
     for (const ip of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '192.168.0.1', '172.20.0.1', '::1', 'fd00::1', '::ffff:127.0.0.1']) expect(isPrivateAddress(ip)).toBe(true);
     for (const ip of ['8.8.8.8', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);

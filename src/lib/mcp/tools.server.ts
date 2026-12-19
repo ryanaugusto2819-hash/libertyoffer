@@ -4,6 +4,7 @@ import { demandSchema, inviteSchema, itemSchema, itemStatuses, offerSchema, offe
 import { currencies, financialMetrics, markCovered, performanceSchema, publicationSchema, reviewSchema, spyOfferSchema, spySchema } from '../operations-schemas';
 import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
 import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
+import { cleanSpyLink, detectSpyLinkKind, spyJobStatuses, spyLinkSchema } from '../spy-links';
 
 const BUCKET = 'dr-files';
 const id = (what: string) => z.uuid().describe(`ID ${what}`);
@@ -356,6 +357,26 @@ export const tools: Tool[] = [
   // ---------- SPY automático (celular + Biblioteca de Anúncios) ----------
   T('registrar_captura_spy', 'Registrar captura do SPY', 'write', 'Grava o que o spy, o agente da Biblioteca ou um script coletou. Junta na oferta já existente (pelo spy_offer_id, número do WhatsApp, página conhecida ou nome + texto do anúncio) em vez de duplicar. Oferta nova entra como "pendente" na fila de aprovação. Campos vazios não apagam dados. Envie só os blocos que tiver.', spyCaptureShape, async (a, { db }) =>
     ({ resultado: await get(db.rpc('ingest_spy_capture', { payload: a })) })),
+  T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default('') }, async (a, { db, userId }) => {
+    const v = spyLinkSchema.parse({ url: a.url, notes: a.notas });
+    const url = cleanSpyLink(v.url);
+    const r = await db.from('spy_jobs').insert({ url, kind: detectSpyLinkKind(url), notes: v.notes, created_by: userId }).select('*').single();
+    if (r.error) throw new ToolError(r.error.code === '23505' ? 'Esse link já está na fila.' : r.error.message);
+    return { link: r.data };
+  }),
+  T('pegar_proximo_link_spy', 'Pegar próximo link da fila', 'write', 'Usado pelo trabalhador do PC: pega o link mais antigo da fila e marca como "processando". Devolve link null quando a fila está vazia.', {}, async (_a, { db }) => {
+    const rows = await get<any[]>(db.rpc('claim_spy_job'));
+    return { link: rows?.[0] ?? null };
+  }),
+  T('concluir_link_spy', 'Concluir link da fila', 'write', 'Usado pelo trabalhador do PC: informa o resultado de um link em processamento (oferta criada/encontrada ou mensagem de erro).', { id: id('do link na fila'), ok: z.boolean(), spy_offer_id: z.uuid().optional(), erro: z.string().max(2000).default('') }, async (a, { db }) =>
+    ({ link: await get(db.rpc('finish_spy_job', { target: a.id, ok: a.ok, result_offer: a.spy_offer_id ?? null, message: a.erro })) })),
+  T('listar_links_spy', 'Links na fila do SPY', 'read', 'Links enviados para o spy, com status (aguardando, processando, concluida, erro).', { status: z.enum(spyJobStatuses).optional(), limite: limit, pagina: page }, async (a, { db }) => {
+    let q = db.from('spy_jobs').select('*', { count: 'exact' }).order('created_at', { ascending: false });
+    if (a.status) q = q.eq('status', a.status);
+    const r = await range(q, a);
+    if (r.error) throw new ToolError(r.error.message);
+    return { total: r.count, links: r.data };
+  }),
   T('revisar_oferta_spy', 'Aprovar ou reprovar oferta do SPY', 'write', 'Decide uma oferta da fila de aprovação. Reprovada é arquivada (some do painel, mas continua guardada para o spy não capturar de novo). Só administradores.', { id: id('da oferta SPY'), decisao: z.enum(['aprovada', 'reprovada']) }, async (a, { db }) => {
     await get(db.rpc('review_spy_offer', { target_spy: a.id, decision: a.decisao }));
     return { id: a.id, decisao: a.decisao };

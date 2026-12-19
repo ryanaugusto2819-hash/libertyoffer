@@ -876,6 +876,51 @@ export type Database = {
           },
         ]
       }
+      spy_jobs: {
+        Row: {
+          attempts: number
+          claimed_at: string | null
+          created_at: string
+          created_by: string
+          error: string
+          finished_at: string | null
+          id: string
+          kind: string
+          notes: string
+          spy_offer_id: string | null
+          status: string
+          url: string
+        }
+        Insert: {
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          created_by?: string
+          error?: string
+          finished_at?: string | null
+          id?: string
+          kind: string
+          notes?: string
+          spy_offer_id?: string | null
+          status?: string
+          url: string
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string | null
+          created_at?: string
+          created_by?: string
+          error?: string
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          notes?: string
+          spy_offer_id?: string | null
+          status?: string
+          url?: string
+        }
+        Relationships: []
+      }
       spy_offers: {
         Row: {
           archived: boolean
@@ -893,6 +938,19 @@ export type Database = {
           sales_url: string
           status: string
           whatsapp_url: string
+          source: string
+          review_status: string
+          reviewed_by: string | null
+          reviewed_at: string | null
+          page_name: string
+          page_id: string
+          ad_text: string
+          whatsapp_phone: string
+          whatsapp_prefill: string
+          search_term: string
+          ai_tags: Json
+          relevance_score: number | null
+          first_seen_at: string
         }
         Insert: {
           archived?: boolean
@@ -910,6 +968,19 @@ export type Database = {
           sales_url?: string
           status?: string
           whatsapp_url?: string
+          source?: string
+          review_status?: string
+          reviewed_by?: string | null
+          reviewed_at?: string | null
+          page_name?: string
+          page_id?: string
+          ad_text?: string
+          whatsapp_phone?: string
+          whatsapp_prefill?: string
+          search_term?: string
+          ai_tags?: Json
+          relevance_score?: number | null
+          first_seen_at?: string
         }
         Update: {
           archived?: boolean
@@ -927,6 +998,19 @@ export type Database = {
           sales_url?: string
           status?: string
           whatsapp_url?: string
+          source?: string
+          review_status?: string
+          reviewed_by?: string | null
+          reviewed_at?: string | null
+          page_name?: string
+          page_id?: string
+          ad_text?: string
+          whatsapp_phone?: string
+          whatsapp_prefill?: string
+          search_term?: string
+          ai_tags?: Json
+          relevance_score?: number | null
+          first_seen_at?: string
         }
         Relationships: [
           {
@@ -1198,6 +1282,10 @@ export type Database = {
           new_roles: Database["public"]["Enums"]["app_role"][]
           target: string
         }
+        Returns: undefined
+      }
+      review_spy_offer: {
+        Args: { decision: string; target_spy: string }
         Returns: undefined
       }
       set_spy_offer_status: {
