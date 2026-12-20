@@ -42,6 +42,11 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    // Arquivo de uma versão antiga do site (houve deploy novo): recarrega uma vez.
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(String(error?.message ?? ''))) {
+      const last = Number(sessionStorage.getItem('chunk-reload') || 0);
+      if (Date.now() - last > 30_000) { sessionStorage.setItem('chunk-reload', String(Date.now())); window.location.reload(); }
+    }
   }, [error]);
 
   return (
@@ -129,6 +134,26 @@ function RootComponent() {
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);
+
+  // Depois de um deploy novo, as páginas abertas pedem arquivos antigos que já não existem:
+  // recarrega sozinho (no máximo 1x a cada 30s) em vez de mostrar "This page didn't load".
+  useEffect(() => {
+    const reload = (e?: Event) => {
+      const last = Number(sessionStorage.getItem('chunk-reload') || 0);
+      if (Date.now() - last < 30_000) return;
+      e?.preventDefault?.();
+      sessionStorage.setItem('chunk-reload', String(Date.now()));
+      window.location.reload();
+    };
+    const onError = (e: PromiseRejectionEvent | ErrorEvent) => {
+      const msg = String((e as PromiseRejectionEvent).reason?.message ?? (e as ErrorEvent).message ?? '');
+      if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)) reload();
+    };
+    window.addEventListener('vite:preloadError', reload);
+    window.addEventListener('unhandledrejection', onError);
+    window.addEventListener('error', onError);
+    return () => { window.removeEventListener('vite:preloadError', reload); window.removeEventListener('unhandledrejection', onError); window.removeEventListener('error', onError); };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
