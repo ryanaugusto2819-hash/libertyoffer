@@ -35,13 +35,14 @@ Responda:
 export async function analyzeSpyScreen(imageBase64: string, mime: string): Promise<SpyScreen> {
   const apiKey = process.env['OPENAI_API_KEY']?.replace(/\s+/g, '');
   if (!apiKey) throw new Error('A chave de IA não está configurada.');
-  const model = process.env['SPY_VISION_MODEL'] || 'gpt-5-mini';
-  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+  const model = process.env['SPY_VISION_MODEL'] || 'gpt-5.6-terra';
+  const call = (effort: boolean) => fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
-      ...(model.startsWith('gpt-5') ? { reasoning_effort: 'minimal' } : { temperature: 0 }),
+      // sem raciocínio: é só olhar a tela (mais rápido e barato)
+      ...(effort ? { reasoning_effort: 'none' } : {}),
       response_format: { type: 'json_schema', json_schema: { name: 'tela_spy', strict: true, schema: SCHEMA } },
       messages: [{ role: 'user', content: [
         { type: 'text', text: PROMPT },
@@ -49,6 +50,11 @@ export async function analyzeSpyScreen(imageBase64: string, mime: string): Promi
       ] }],
     }),
   });
+  let r = await call(true);
+  if (r.status === 400) {
+    const peek = await r.clone().json().catch(() => null) as { error?: { message?: string; param?: string } } | null;
+    if (/reasoning/i.test(`${peek?.error?.param ?? ''} ${peek?.error?.message ?? ''}`)) r = await call(false);
+  }
   const data = await r.json().catch(() => null) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } } | null;
   if (!r.ok) throw new Error(data?.error?.message || `A IA respondeu com erro ${r.status}.`);
   const text = data?.choices?.[0]?.message?.content;
