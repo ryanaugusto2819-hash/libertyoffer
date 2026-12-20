@@ -22,8 +22,8 @@ export function dailyReach(ad: Pick<SpyLibraryAd, 'reach' | 'started_on' | 'ende
   return Math.round(ad.reach / Math.max(1, d ?? 1));
 }
 
-// Estimativa de gasto: alcance ÷ 1.000 × CPM de referência (R$ 40). Fica abaixo do real, porque impressões ≥ alcance.
-export const CPM_REFERENCIA = 40;
+// Estimativa de gasto: alcance ÷ 1.000 × CPM de referência (R$ 50). Fica abaixo do real, porque impressões ≥ alcance.
+export const CPM_REFERENCIA = 50;
 export const spendFromReach = (reach: number) => (reach / 1000) * CPM_REFERENCIA;
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: v >= 1000 ? 0 : 2 });
 
