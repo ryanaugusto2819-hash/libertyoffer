@@ -50,7 +50,7 @@ const target = {
   spy_section: z.enum(['ads', 'whatsapp_flow', 'deliverables', 'cover']).default('ads').describe('Só para spy_offer_id'),
   purpose: z.enum(['reference', 'final', 'product', 'ad']).default('reference').describe('ad = capa ou vídeo de um anúncio da oferta; final = nova versão de um criativo (exige item_id); product = material do produto da oferta'),
 };
-const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ogg: 'audio/ogg', opus: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4' };
 const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
 
 async function registerFile(ctx: Ctx, a: any, name: string, size: number) {
@@ -398,6 +398,11 @@ export const tools: Tool[] = [
       for (const o of lista) { const j = jobs.find(x => x.spy_offer_id === o.id); if (j) o.whatsapp_prefill = j.whatsapp_message; }
     }
     return { funis: lista };
+  }),
+  T('enviar_midia_funil_spy', 'Guardar mídia do funil do WhatsApp', 'write', 'Guarda um áudio, imagem, vídeo ou PDF recebido no funil do WhatsApp (conteúdo em base64, até 15 MB). Devolve arquivo_id para usar no file_id da mensagem em registrar_funil_spy.', { spy_offer_id: id('da oferta SPY'), nome: str('Nome com extensão: audio.ogg, foto.jpg, video.mp4, arquivo.pdf'), base64: z.string().max(21_000_000) }, async (a, ctx) => {
+    const bytes = Uint8Array.from(atob(a.base64.replace(/^data:[^,]*,/, '')), c => c.charCodeAt(0));
+    if (bytes.length > 15 * 1024 * 1024) throw new ToolError('Arquivo maior que 15 MB.');
+    return storeFile(ctx, { spy_offer_id: a.spy_offer_id, spy_section: 'whatsapp_flow', purpose: 'reference' }, a.nome, bytes);
   }),
   T('registrar_funil_spy', 'Registrar funil do WhatsApp', 'write', 'Grava a conversa completa do funil (substitui a anterior), o resumo, o preço e quando voltar na conversa.', {
     spy_offer_id: id('da oferta SPY'),
