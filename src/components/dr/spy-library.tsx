@@ -221,7 +221,7 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
     if (d.idade_min) { minAge = Math.min(minAge, d.idade_min); maxAge = Math.max(maxAge, d.idade_max ?? 65); }
     for (const l of (d.locais ?? []).filter(l => !l.excluido)) regions[l.nome] = (regions[l.nome] ?? 0) + 1;
   }
-  const ageBars = Object.entries(ageSum).sort(([x], [y]) => x.localeCompare(y)).map(([label, value]) => ({ label, value, tip: `${label}: ${num(value)} pessoas` }));
+  const ageBars = Object.entries(ageSum).sort(([x], [y]) => (x === 'Unknown' ? 1 : 0) - (y === 'Unknown' ? 1 : 0) || x.localeCompare(y)).map(([k, value]) => { const label = k === 'Unknown' ? 'N/I' : k; return { label, value, tip: `${k === 'Unknown' ? 'Idade não informada' : label}: ${num(value)} pessoas` }; });
   const topGender = Object.entries(genders).sort((x, y) => y[1] - x[1])[0]?.[0];
   const topRegions = Object.entries(regions).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([n]) => n);
 
@@ -237,7 +237,7 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
   const list = [...ads].filter(a => !onlyActive || a.active).sort((a, b) => Number(b.is_origin) - Number(a.is_origin) || sorters[sort](a, b));
 
   return <div className="grid gap-5">
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(165px,1fr))]">
       <Kpi hero icon={Users} label="Alcance dos anúncios ativos" value={reachActive ? num(reachActive) : '—'} sub="pessoas alcançadas" />
       <Kpi hero icon={TrendingUp} label="Média de alcance por dia" value={perDayActive ? num(perDayActive) : '—'} sub="pessoas/dia somando os ativos" />
       <Kpi icon={CalendarClock} label="Oferta ativa há" value={oldest !== null ? `${oldest}d` : '—'} sub="pelo anúncio ativo mais antigo" />
