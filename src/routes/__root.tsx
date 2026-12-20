@@ -43,7 +43,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
     // Arquivo de uma versão antiga do site (houve deploy novo): recarrega uma vez.
-    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(String(error?.message ?? ''))) {
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(String((error as Error | undefined)?.message ?? ''))) {
       const last = Number(sessionStorage.getItem('chunk-reload') || 0);
       if (Date.now() - last > 30_000) { sessionStorage.setItem('chunk-reload', String(Date.now())); window.location.reload(); }
     }
