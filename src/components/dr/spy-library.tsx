@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { CalendarClock, ChevronDown, Download, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users } from 'lucide-react';
+import { CalendarClock, ChevronDown, Download, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { getSpyLibrary, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
@@ -21,6 +21,11 @@ export function dailyReach(ad: Pick<SpyLibraryAd, 'reach' | 'started_on' | 'ende
   const d = daysRunning(ad);
   return Math.round(ad.reach / Math.max(1, d ?? 1));
 }
+
+// Estimativa de gasto: alcance ÷ 1.000 × CPM de referência (R$ 40). Fica abaixo do real, porque impressões ≥ alcance.
+export const CPM_REFERENCIA = 40;
+export const spendFromReach = (reach: number) => (reach / 1000) * CPM_REFERENCIA;
+const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: v >= 1000 ? 0 : 2 });
 
 const fmtDay = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('pt-BR');
 
@@ -117,6 +122,13 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
             <p className="muted text-[11px] uppercase tracking-wide inline-flex items-center gap-1"><TrendingUp size={12} />Média por dia</p>
             <p className="text-lg font-bold leading-tight tabular-nums">{perDay !== null ? num(perDay) : '—'} <span className="text-xs font-normal muted">pessoas</span></p>
           </div>
+        </div>
+        <div className="flex items-end justify-between gap-2 border-t border-border/60 pt-2" title={`Estimativa: alcance ÷ 1.000 × R$ ${CPM_REFERENCIA} de CPM de referência`}>
+          <div>
+            <p className="muted text-[11px] uppercase tracking-wide inline-flex items-center gap-1"><Wallet size={12} />Gasto estimado</p>
+            <p className="text-lg font-bold leading-tight tabular-nums">{ad.reach !== null ? brl(spendFromReach(ad.reach)) : '—'}</p>
+          </div>
+          <p className="muted text-[11px] text-right">{perDay !== null ? <>{brl(spendFromReach(perDay))}<span>/dia</span></> : ''}<br />CPM ref. R$ {CPM_REFERENCIA}</p>
         </div>
       </div>
       {/* Status */}
@@ -240,6 +252,7 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
     <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(165px,1fr))]">
       <Kpi hero icon={Users} label="Alcance dos anúncios ativos" value={reachActive ? num(reachActive) : '—'} sub="pessoas alcançadas" />
       <Kpi hero icon={TrendingUp} label="Média de alcance por dia" value={perDayActive ? num(perDayActive) : '—'} sub="pessoas/dia somando os ativos" />
+      <Kpi icon={Wallet} label="Gasto estimado dos ativos" value={reachActive ? brl(spendFromReach(reachActive)) : '—'} sub={perDayActive ? `≈ ${brl(spendFromReach(perDayActive))}/dia · CPM ref. R$ ${CPM_REFERENCIA}` : `CPM de referência R$ ${CPM_REFERENCIA}`} />
       <Kpi icon={CalendarClock} label="Oferta ativa há" value={oldest !== null ? `${oldest}d` : '—'} sub="pelo anúncio ativo mais antigo" />
       <Kpi icon={Play} label="Anúncios ativos" value={String(activeAds.length)} sub={`${pages.length} página${pages.length === 1 ? '' : 's'} · ${ads.length} encontrados`} />
       <Kpi icon={MessageCircle} label="Criativos novos (7 dias)" value={String(new7)} sub={new7 ? 'está testando/escalando' : 'sem criativos novos'} />
