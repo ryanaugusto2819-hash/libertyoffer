@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2 } from 'lucide-react';
+import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2, Flame, FlaskConical, Users, TrendingUp, CalendarClock, Megaphone, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { deleteSpyOffer, saveSpyOffer, setSpyOfferStatus } from '@/lib/operations.functions';
 import { spyOfferSchema, isSpyResearchOffer } from '@/lib/operations-schemas';
 import { offerStatuses } from '@/lib/dr-schemas';
-import { SpyLibraryPanel, daysRunning } from './spy-library';
+import { SpyLibraryPanel, daysRunning, CPM_REFERENCIA } from './spy-library';
 import { SpyFunnelPanel } from './spy-funnel';
 import { SpyOfferInfoPanel } from './spy-info';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
@@ -77,36 +77,70 @@ function SpyLibraryCover({ url, alt, fallback }: { url: string; alt: string; fal
   if (!url || broken) return <>{fallback}</>;
   return <img className="offer-image" src={url} alt={alt} referrerPolicy="no-referrer" loading="lazy" onError={() => setBroken(true)} />;
 }
+// Status automático pela Biblioteca: alcance total da oferta acima do limite = ESCALADA, abaixo = EM TESTE.
+export const LIMITE_ESCALADA = 30_000;
+function scaleStatus(sum: SpyOfferSummary | undefined): 'escalada' | 'teste' | null {
+  if (!sum || sum.total_reach <= 0) return null;
+  return sum.total_reach >= LIMITE_ESCALADA ? 'escalada' : 'teste';
+}
+function ScaleBadge({ status }: { status: 'escalada' | 'teste' | null }) {
+  if (!status) return <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80 backdrop-blur">SEM DADOS</span>;
+  return status === 'escalada'
+    ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white shadow"><Flame size={12} />ESCALADA</span>
+    : <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-bold tracking-wide text-black shadow"><FlaskConical size={12} />EM TESTE</span>;
+}
 function SpyOfferStats({ sum }: { sum: SpyOfferSummary | undefined }) {
   const days = sum?.started_on ? daysRunning({ started_on: sum.started_on, ended_on: null }) : null;
   const perDay = sum && sum.total_reach > 0 ? Math.round(sum.total_reach / Math.max(1, days ?? 0)) : null;
   const n = (v: number) => v.toLocaleString('pt-BR');
-  const items: [string, string][] = [
-    ['Ativa há', days !== null ? `${days} ${days === 1 ? 'dia' : 'dias'}` : '—'],
-    ['Anúncios ativos', sum ? n(sum.active_ads) : '—'],
-    ['Alcance total', sum && sum.total_reach > 0 ? n(sum.total_reach) : '—'],
-    ['Alcance por dia', perDay !== null ? n(perDay) : '—'],
+  const items: [typeof Users, string, string, boolean][] = [
+    [Users, 'Alcance total', sum && sum.total_reach > 0 ? n(sum.total_reach) : '—', true],
+    [TrendingUp, 'Alcance/dia', perDay !== null ? n(perDay) : '—', true],
+    [CalendarClock, 'Ativa há', days !== null ? `${days} ${days === 1 ? 'dia' : 'dias'}` : '—', false],
+    [Megaphone, 'Anúncios ativos', sum ? n(sum.active_ads) : '—', false],
   ];
-  return <div className="grid grid-cols-2 gap-2">{items.map(([label, value]) => <div key={label} className="rounded-md bg-muted/60 px-2 py-1.5"><p className="muted text-[11px] uppercase tracking-wide">{label}</p><p className="text-lg font-bold leading-tight">{value}</p></div>)}</div>;
+  return <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border">{items.map(([Icon, label, value, hero]) => <div key={label} className="bg-card px-3 py-2">
+    <p className="muted inline-flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wide"><Icon size={11} />{label}</p>
+    <p className={`font-bold leading-tight tabular-nums ${hero ? 'text-lg' : 'text-base'}`}>{value}</p>
+  </div>)}</div>;
 }
 export function SpyOffers() {
   const q = useOperations('spy'); const w = useWorkspace(); const canWrite = useCanWrite(); const isAdmin = useIsAdmin();
-  const [open, setOpen] = useState(false); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const [legacy, setLegacy] = useState(false);
+  const [open, setOpen] = useState(false); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const [legacy, setLegacy] = useState(false); const [scale, setScale] = useState<'todas' | 'escalada' | 'teste'>('todas');
   const offers = (q.data?.spyOffers ?? []).filter(o => isSpyResearchOffer(o) && o.review_status !== 'pendente' && o.archived === archived && `${o.name} ${o.product} ${o.niche} ${o.country}`.toLowerCase().includes(search.toLowerCase()));
   const ungrouped = q.data?.spy.filter(r => !r.spy_offer_id && !r.archived).length ?? 0;
   const getSummaries = useServerFn(getSpyLibrarySummaries);
   const summaries = useQuery({ queryKey: ['spy-library-summaries'], queryFn: () => getSummaries(), staleTime: 300_000 });
+  const shown = offers.filter(o => scale === 'todas' || scaleStatus(summaries.data?.[o.id]) === scale);
+  const count = (k: 'escalada' | 'teste') => offers.filter(o => scaleStatus(summaries.data?.[o.id]) === k).length;
   return <>
     <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={<><SpyQueueActions canWrite={canWrite} isAdmin={isAdmin} />{canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>}</>} />
     <div className="filterbar"><div className="filter-search"><Search size={16} /><Input aria-label="Buscar ofertas SPY" placeholder="Buscar ofertas, produtos ou nichos…" value={search} onChange={e => setSearch(e.target.value)} /></div><Button variant={archived ? 'secondary' : 'ghost'} onClick={() => setArchived(!archived)}><Archive />Arquivadas</Button>{ungrouped > 0 && <Button variant="outline" onClick={() => setLegacy(true)}>Anúncios não agrupados · {ungrouped}</Button>}</div>
-    <div className="section-heading"><span className="muted text-xs">{offers.length} ofertas pesquisadas</span></div>
-    {q.isError ? <Empty title="Não foi possível carregar as ofertas" description={q.error.message} /> : q.isPending ? <Empty title="Carregando ofertas…" /> : !offers.length ? <Empty title="Nenhuma oferta encontrada" action={canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>} /> : <div className="offer-grid">{offers.map(o => {
+    <div className="section-heading flex flex-wrap items-center justify-between gap-2"><span className="muted text-xs">{shown.length} ofertas pesquisadas</span><div className="flex gap-1.5 text-xs">{([["todas", `Todas · ${offers.length}`], ["escalada", `Escaladas · ${count("escalada")}`], ["teste", `Em teste · ${count("teste")}`]] as const).map(([k, label]) => <button key={k} type="button" onClick={() => setScale(k)} className={`rounded-full border px-3 py-1 ${scale === k ? "border-primary bg-primary/15 text-primary" : "muted hover:text-foreground"}`}>{label}</button>)}</div></div>
+    {q.isError ? <Empty title="Não foi possível carregar as ofertas" description={q.error.message} /> : q.isPending ? <Empty title="Carregando ofertas…" /> : !shown.length ? <Empty title="Nenhuma oferta encontrada" action={canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>} /> : <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(270px,1fr))]">{shown.map(o => {
       const ads = q.data?.spy.filter(r => r.spy_offer_id === o.id && !r.archived) ?? [];
       const generatedCover = w.files.filter(f => f.spy_offer_id === o.id && f.spy_section === 'cover' && f.mime_type.startsWith('image')).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];
       const fallbackCover = w.files.find(f => ads.some(r => r.id === f.spy_id) && (f.mime_type.startsWith('image') || f.mime_type.startsWith('video')));
       const sum = summaries.data?.[o.id];
       const fallback = generatedCover?<SpyCoverImage file={generatedCover} alt={`Capa de ${o.name}`}/>:<ResearchCover file={fallbackCover}/>;
-      return <article className="offer-card" key={o.id}><Link to="/spy/$id" params={{id:o.id}} className="block"><SpyLibraryCover url={sum?.cover_url ?? ''} alt={`Anúncio de origem de ${o.name}`} fallback={fallback}/></Link><div className="offer-card-body"><Link to="/spy/$id" params={{id:o.id}} className="flex justify-between gap-2"><h3 className="break-words min-w-0">{o.name}</h3><ArrowUpRight size={16} className="shrink-0"/></Link><div className="flex flex-wrap items-center gap-2 text-xs">{o.niche?<span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary">{o.niche}</span>:<span className="rounded-full border px-2 py-0.5 muted">Sem nicho</span>}<span className="muted">{o.country||'—'}{o.product?` · ${o.product}`:''}</span></div><SpyOfferStats sum={sum}/><SpyStatusControl offer={o}/><div className="offer-card-footer"><span>{ads.length} anúncios salvos</span><span>{w.files.filter(f=>f.spy_offer_id===o.id&&f.spy_section!=='cover').length} arquivos</span></div></div></article>;
+      const st = scaleStatus(sum);
+      const spend = sum && sum.total_reach > 0 ? (sum.total_reach / 1000) * CPM_REFERENCIA : 0;
+      const files = w.files.filter(f=>f.spy_offer_id===o.id&&f.spy_section!=='cover').length;
+      return <article key={o.id} className="group overflow-hidden rounded-2xl border bg-card transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
+        <Link to="/spy/$id" params={{id:o.id}} className="relative block aspect-[4/3] overflow-hidden bg-muted [&_img]:h-full [&_img]:w-full [&_img]:object-cover [&_img]:transition-transform group-hover:[&_img]:scale-[1.03]">
+          <SpyLibraryCover url={sum?.cover_url ?? ''} alt={`Anúncio de origem de ${o.name}`} fallback={fallback}/>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/30" />
+          <div className="absolute left-3 top-3"><ScaleBadge status={st} /></div>
+          <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur group-hover:bg-primary"><ArrowUpRight size={15} /></span>
+          <div className="absolute inset-x-3 bottom-3"><h3 className="truncate text-lg font-semibold text-white drop-shadow">{o.name}</h3>
+            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">{o.niche?<span className="rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{o.niche}</span>:<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur">Sem nicho</span>}{o.country&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur">{o.country}</span>}{o.product&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur truncate max-w-[140px]">{o.product}</span>}</div></div>
+        </Link>
+        <div className="grid gap-3 p-3">
+          <SpyOfferStats sum={sum}/>
+          <div className="flex items-center justify-between gap-2 text-xs"><span className="muted inline-flex items-center gap-1"><Wallet size={12} />Gasto estimado</span><span className="font-semibold tabular-nums">{spend ? spend.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : '—'}</span></div>
+          <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyStatusControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span></div>
+        </div>
+      </article>;
     })}</div>}
     <SpyOfferForm open={open} setOpen={setOpen} />
     <Modal open={legacy} onOpenChange={setLegacy} title="Anúncios não agrupados"><SpyAds ungrouped /></Modal>
