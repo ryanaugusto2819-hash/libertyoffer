@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2, Flame, FlaskConical, Zap, Users, TrendingUp, CalendarClock, Megaphone, Wallet } from 'lucide-react';
+import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2, Flame, FlaskConical, Zap, Users, TrendingUp, CalendarClock, Megaphone, Wallet, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -73,6 +73,19 @@ function SpyReviewControl({ offer }: { offer: NonNullable<ReturnType<typeof useO
   }}>
     <option value="pendente">Pendente</option><option value="aprovada">Monitorando</option><option value="reprovada">{cur === 'reprovada' ? 'Recusada' : 'Recusar (apagar)'}</option>
   </select>;
+}
+/** Lixeira do card: exclui a oferta SPY do sistema (anúncios, Biblioteca, funil e arquivos). Só admin. */
+function DeleteSpyOfferButton({ id, name }: { id: string; name: string }) {
+  const admin = useIsAdmin(); const remove = useServerFn(deleteSpyOffer); const qc = useQueryClient(); const [busy, setBusy] = useState(false);
+  if (!admin) return null;
+  return <button type="button" title="Excluir oferta" aria-label={`Excluir ${name}`} disabled={busy} onClick={async () => {
+    if (!window.confirm(`Excluir "${name}"?\n\nA oferta será apagada do sistema junto com os anúncios, a Biblioteca, o funil do WhatsApp e os arquivos. Não dá para desfazer.`)) return;
+    setBusy(true);
+    try { await remove({ data: { id, confirmation_name: name } }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); await qc.invalidateQueries({ queryKey: ['spy-library-summaries'] }); toast.success('Oferta excluída'); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  }} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-red-500/10 hover:text-red-500 disabled:opacity-50">
+    {busy ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />}
+  </button>;
 }
 function SeenOnOpen({ id }: { id: string }) {
   const mark = useServerFn(markSpyOfferSeen); const qc = useQueryClient();
@@ -185,7 +198,7 @@ export function SpyOffers() {
         <div className="grid gap-3 p-3">
           <SpyOfferStats sum={sum}/>
           <div className="flex items-center justify-between gap-2 text-xs"><span className="muted inline-flex items-center gap-1"><Wallet size={12} />Gasto estimado</span><span className="font-semibold tabular-nums">{spend ? spend.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : '—'}</span></div>
-          <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyReviewControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span></div>
+          <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyReviewControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span><DeleteSpyOfferButton id={o.id} name={o.name} /></div>
         </div>
       </article></div>;
     })}</div>}
