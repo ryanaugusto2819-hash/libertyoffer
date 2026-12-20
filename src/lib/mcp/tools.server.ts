@@ -390,7 +390,14 @@ export const tools: Tool[] = [
       get(db.from('spy_offers').select(cols).eq('archived', false).neq('whatsapp_phone', '').eq('funnel_status', '').order('created_at', { ascending: false }).limit(a.limite)),
       get(db.from('spy_offers').select(cols).eq('archived', false).not('funnel_next_check', 'is', null).lte('funnel_next_check', new Date().toISOString()).order('funnel_next_check').limit(a.limite)),
     ]) as [any[], any[]];
-    return { funis: [...novos.map(o => ({ ...o, visita: 'primeira' })), ...vencidos.map(o => ({ ...o, visita: 'revisita' }))].slice(0, a.limite) };
+    const lista = [...novos.map(o => ({ ...o, visita: 'primeira' })), ...vencidos.map(o => ({ ...o, visita: 'revisita' }))].slice(0, a.limite);
+    // Mensagem escolhida no formulário do link (número do vendedor + mensagem) tem prioridade.
+    const ids = lista.map(o => o.id);
+    if (ids.length) {
+      const jobs = await get(db.from('spy_jobs').select('spy_offer_id,whatsapp_message,created_at').in('spy_offer_id', ids).neq('whatsapp_message', '').order('created_at', { ascending: false })) as any[];
+      for (const o of lista) { const j = jobs.find(x => x.spy_offer_id === o.id); if (j) o.whatsapp_prefill = j.whatsapp_message; }
+    }
+    return { funis: lista };
   }),
   T('registrar_funil_spy', 'Registrar funil do WhatsApp', 'write', 'Grava a conversa completa do funil (substitui a anterior), o resumo, o preço e quando voltar na conversa.', {
     spy_offer_id: id('da oferta SPY'),
