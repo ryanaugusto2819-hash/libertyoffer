@@ -399,10 +399,10 @@ export const tools: Tool[] = [
     }
     return { funis: lista };
   }),
-  T('enviar_midia_funil_spy', 'Guardar mídia do funil do WhatsApp', 'write', 'Guarda um áudio, imagem, vídeo ou PDF recebido no funil do WhatsApp (conteúdo em base64, até 15 MB). Devolve arquivo_id para usar no file_id da mensagem em registrar_funil_spy.', { spy_offer_id: id('da oferta SPY'), nome: str('Nome com extensão: audio.ogg, foto.jpg, video.mp4, arquivo.pdf'), base64: z.string().max(21_000_000) }, async (a, ctx) => {
+  T('enviar_midia_funil_spy', 'Guardar mídia do funil do WhatsApp', 'write', 'Guarda um áudio, imagem, vídeo ou PDF recebido no funil do WhatsApp (conteúdo em base64, até 15 MB). Devolve arquivo_id para usar no file_id da mensagem em registrar_funil_spy.', { spy_offer_id: id('da oferta SPY'), nome: str('Nome com extensão: audio.ogg, foto.jpg, video.mp4, arquivo.pdf'), base64: z.string().max(21_000_000), secao: z.enum(['whatsapp_flow', 'cover']).default('whatsapp_flow').describe('cover = capa da oferta (imagem do post)') }, async (a, ctx) => {
     const bytes = Uint8Array.from(atob(a.base64.replace(/^data:[^,]*,/, '')), c => c.charCodeAt(0));
     if (bytes.length > 15 * 1024 * 1024) throw new ToolError('Arquivo maior que 15 MB.');
-    return storeFile(ctx, { spy_offer_id: a.spy_offer_id, spy_section: 'whatsapp_flow', purpose: 'reference' }, a.nome, bytes);
+    return storeFile(ctx, { spy_offer_id: a.spy_offer_id, spy_section: a.secao, purpose: 'reference' }, a.nome, bytes);
   }),
   T('registrar_funil_spy', 'Registrar funil do WhatsApp', 'write', 'Grava a conversa completa do funil (substitui a anterior), o resumo, o preço e quando voltar na conversa.', {
     spy_offer_id: id('da oferta SPY'),
