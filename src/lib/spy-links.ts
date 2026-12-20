@@ -28,4 +28,5 @@ export const spyLinkSchema = z.object({
   url: z.string().trim().max(2000).refine(v => /^https?:\/\//i.test(v), 'Cole um link que comece com http:// ou https://'),
   notes: z.string().trim().max(2000).default(''),
   whatsapp: z.string().trim().max(40).default('').refine(v => !v || v.replace(/\D/g, '').length >= 10, 'Número de WhatsApp incompleto (coloque DDD e, se for de fora, o DDI)'),
+  message: z.string().trim().max(1000).default(''),
 });

@@ -505,10 +505,10 @@ export const tools: Tool[] = [
     const rows = await get(db.from('spy_offer_pages').select('page_id').limit(20000)) as { page_id: string }[];
     return { page_ids: [...new Set(rows.map(r => r.page_id))] };
   }),
-  T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)') }, async (a, { db, userId }) => {
-    const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp });
+  T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)'), mensagem: z.string().max(1000).default('').describe('Primeira mensagem a mandar nesse número (opcional)') }, async (a, { db, userId }) => {
+    const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp, message: a.mensagem });
     const url = cleanSpyLink(v.url);
-    const r = await db.from('spy_jobs').insert({ url, kind: detectSpyLinkKind(url), notes: v.notes, whatsapp_phone: v.whatsapp, created_by: userId }).select('*').single();
+    const r = await db.from('spy_jobs').insert({ url, kind: detectSpyLinkKind(url), notes: v.notes, whatsapp_phone: v.whatsapp, whatsapp_message: v.whatsapp ? v.message : '', created_by: userId }).select('*').single();
     if (r.error) throw new ToolError(r.error.code === '23505' ? 'Esse link já está na fila.' : r.error.message);
     return { link: r.data };
   }),

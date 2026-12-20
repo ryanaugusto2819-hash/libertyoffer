@@ -891,6 +891,7 @@ export type Database = {
           status: string
           url: string
           whatsapp_phone: string
+          whatsapp_message: string
         }
         Insert: {
           attempts?: number
@@ -906,6 +907,7 @@ export type Database = {
           status?: string
           url: string
           whatsapp_phone?: string
+          whatsapp_message?: string
         }
         Update: {
           attempts?: number
@@ -921,6 +923,7 @@ export type Database = {
           status?: string
           url?: string
           whatsapp_phone?: string
+          whatsapp_message?: string
         }
         Relationships: []
       }

@@ -6,7 +6,7 @@ import { cleanSpyLink, detectSpyLinkKind, spyLinkSchema } from './spy-links';
 
 export const addSpyLink = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => spyLinkSchema.parse(v)).handler(async ({ data, context }) => {
   const url = cleanSpyLink(data.url);
-  const r = await context.supabase.from('spy_jobs').insert({ url, kind: detectSpyLinkKind(url), notes: data.notes, whatsapp_phone: data.whatsapp, created_by: context.userId }).select('id,kind').single();
+  const r = await context.supabase.from('spy_jobs').insert({ url, kind: detectSpyLinkKind(url), notes: data.notes, whatsapp_phone: data.whatsapp, whatsapp_message: data.whatsapp ? data.message : '', created_by: context.userId }).select('id,kind').single();
   if (r.error) throw new Error(r.error.code === '23505' ? 'Esse link já está na fila.' : r.error.message);
   return r.data;
 });
@@ -15,7 +15,7 @@ export const getSpyQueue = createServerFn({ method: 'GET' }).middleware([require
   const s = context.supabase;
   const [pending, jobs] = await Promise.all([
     s.from('spy_offers').select('id,name,page_name,ad_text,whatsapp_phone,whatsapp_prefill,niche,source,search_term,first_seen_at,origin_status,origin_ad_id,origin_notes,post_url').eq('review_status', 'pendente').eq('archived', false).order('first_seen_at', { ascending: false }).limit(100),
-    s.from('spy_jobs').select('id,url,kind,status,error,spy_offer_id,created_at,finished_at,whatsapp_phone').order('created_at', { ascending: false }).limit(30),
+    s.from('spy_jobs').select('id,url,kind,status,error,spy_offer_id,created_at,finished_at,whatsapp_phone,whatsapp_message').order('created_at', { ascending: false }).limit(30),
   ]);
   if (pending.error) throw new Error(pending.error.message);
   if (jobs.error) throw new Error(jobs.error.message);

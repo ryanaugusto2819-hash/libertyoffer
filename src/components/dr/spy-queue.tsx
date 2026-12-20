@@ -34,14 +34,14 @@ export function useSpyQueue() {
 }
 
 export function SpyLinkForm({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
-  const [url, setUrl] = useState(''); const [notes, setNotes] = useState(''); const [whatsapp, setWhatsapp] = useState(''); const [busy, setBusy] = useState(false);
+  const [url, setUrl] = useState(''); const [notes, setNotes] = useState(''); const [whatsapp, setWhatsapp] = useState(''); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
   const add = useServerFn(addSpyLink); const qc = useQueryClient();
   const kind = url.trim() ? detectSpyLinkKind(url) : null;
   return <Modal open={open} onOpenChange={setOpen} title="Adicionar anúncio por link">
     <form className="form-grid" onSubmit={async e => {
       e.preventDefault(); setBusy(true);
       try {
-        await add({ data: { url, notes, whatsapp } });
+        await add({ data: { url, notes, whatsapp, message } });
         await qc.invalidateQueries({ queryKey: ['spy-queue'] });
         setUrl(''); setNotes(''); setWhatsapp(''); setOpen(false);
         toast.success('Link na fila. O spy do PC processa quando estiver ligado.');
@@ -54,6 +54,10 @@ export function SpyLinkForm({ open, setOpen }: { open: boolean; setOpen: (v: boo
       {kind === 'instagram' && <Field label="WhatsApp do vendedor (opcional)" wide>
         <Input inputMode="tel" maxLength={40} placeholder="Ex.: +55 11 99999-8888" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} />
         <span className="muted text-xs">Com o número, o celular só lê o anúncio (não clica no botão nem manda mensagem) e a IA chama o vendedor direto pelo WhatsApp Web.</span>
+      </Field>}
+      {kind === 'instagram' && whatsapp.replace(/\D/g, '').length >= 10 && <Field label="Mensagem para enviar nesse número (opcional)" wide>
+        <Textarea maxLength={1000} rows={2} placeholder="Ex.: Olá, vi o anúncio e quero saber mais!" value={message} onChange={e => setMessage(e.target.value)} />
+        <span className="muted text-xs">É a primeira mensagem que a IA manda. Vazio: usa o texto do botão do anúncio ou “oi, quero mais informações”.</span>
       </Field>}
       <Field label="Observações" wide><Textarea maxLength={2000} placeholder="Opcional: nicho, onde achou…" value={notes} onChange={e => setNotes(e.target.value)} /></Field>
       <div className="form-footer"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancelar</Button><Button disabled={busy}>{busy ? 'Enviando…' : 'Enviar para o spy'}</Button></div>
@@ -102,6 +106,7 @@ export function SpyQueuePanel({ open, setOpen }: { open: boolean; setOpen: (v: b
           </div>
           {(j.whatsapp_phone || j.spy_offer_id) && <div className="flex flex-wrap items-center gap-2 text-xs">
             {j.whatsapp_phone && <span className="rounded-full bg-muted px-2 py-0.5">WhatsApp {j.whatsapp_phone}</span>}
+            {j.whatsapp_message && <span className="muted max-w-full truncate">“{j.whatsapp_message}”</span>}
             {j.spy_offer_id && <Link to="/spy/$id" params={{ id: j.spy_offer_id }} className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 font-medium text-primary hover:bg-primary/25">Ver oferta<ExternalLink size={11} /></Link>}
           </div>}
           {j.status === 'erro' && j.error && <p className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs text-red-400">{j.error}</p>}
