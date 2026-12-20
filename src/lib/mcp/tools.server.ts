@@ -5,6 +5,7 @@ import { currencies, financialMetrics, markCovered, performanceSchema, publicati
 import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
 import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
 import { cleanSpyLink, detectSpyLinkKind, spyJobStatuses, spyLinkSchema } from '../spy-links';
+import { analyzeSpyScreen } from '../spy-vision.server';
 
 const BUCKET = 'dr-files';
 const id = (what: string) => z.uuid().describe(`ID ${what}`);
@@ -378,6 +379,10 @@ export const tools: Tool[] = [
     const r = await db.from('spy_offer_pages').select('spy_offer_id,page_id,page_name,library_url,active_ads,updated_at,spy_offers!inner(name,archived,review_status)').eq('spy_offers.archived', false).neq('spy_offers.review_status', 'reprovada').order('updated_at', { ascending: true }).limit(a.limite);
     if (r.error) throw new ToolError(r.error.message);
     return { paginas: (r.data ?? []).map(({ spy_offers: o, ...p }: any) => ({ ...p, oferta: o?.name ?? '' })) };
+  }),
+  T('analisar_tela_spy', 'IA: olhar a tela do celular do SPY', 'read', 'Uma IA com visão olha o print do celular (links mandados à mão) e diz se o anúncio está na tela, onde fica o botão do anúncio (x/y de 0 a 1) e o nome do anunciante. Custa uma chamada de IA barata.', { imagem: z.string().min(100).max(2_000_000).describe('Print em base64 (sem o prefixo data:)'), tipo: z.enum(['image/jpeg', 'image/png']).default('image/jpeg') }, async (a) => {
+    // Chaves do MCP são só de administradores (ver auth.server.ts).
+    try { return { tela: await analyzeSpyScreen(a.imagem, a.tipo) }; } catch (e) { throw new ToolError(e instanceof Error ? e.message : 'Falha na IA.'); }
   }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default('') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas });
