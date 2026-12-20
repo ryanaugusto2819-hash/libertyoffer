@@ -384,6 +384,25 @@ export const tools: Tool[] = [
     // Chaves do MCP são só de administradores (ver auth.server.ts).
     try { return { tela: await analyzeSpyScreen(a.imagem, a.tipo) }; } catch (e) { throw new ToolError(e instanceof Error ? e.message : 'Falha na IA.'); }
   }),
+  T('listar_funis_spy', 'Funis do WhatsApp para visitar', 'read', 'Ofertas SPY cujo funil do WhatsApp precisa ser capturado agora: novas (com WhatsApp e sem captura) e as com revisita vencida.', { limite: z.int().min(1).max(50).default(10) }, async (a, { db }) => {
+    const cols = 'id,name,page_name,whatsapp_phone,whatsapp_prefill,funnel_status,funnel_visits,funnel_next_check,funnel_summary';
+    const [novos, vencidos] = await Promise.all([
+      get(db.from('spy_offers').select(cols).eq('archived', false).neq('whatsapp_phone', '').eq('funnel_status', '').order('created_at', { ascending: false }).limit(a.limite)),
+      get(db.from('spy_offers').select(cols).eq('archived', false).not('funnel_next_check', 'is', null).lte('funnel_next_check', new Date().toISOString()).order('funnel_next_check').limit(a.limite)),
+    ]) as [any[], any[]];
+    return { funis: [...novos.map(o => ({ ...o, visita: 'primeira' })), ...vencidos.map(o => ({ ...o, visita: 'revisita' }))].slice(0, a.limite) };
+  }),
+  T('registrar_funil_spy', 'Registrar funil do WhatsApp', 'write', 'Grava a conversa completa do funil (substitui a anterior), o resumo, o preço e quando voltar na conversa.', {
+    spy_offer_id: id('da oferta SPY'),
+    mensagens: z.array(z.object({
+      sender: z.enum(['anunciante', 'cliente']), kind: z.enum(['texto', 'audio', 'imagem', 'video', 'documento', 'link', 'contato', 'localizacao']),
+      content: z.string().max(5000).default(''), transcript: z.string().max(10000).optional(), file_id: z.uuid().optional(),
+      sent_at: z.string().max(40).optional().describe('Horário como aparece no WhatsApp, ex.: 21:09 19/12/2026'), notes: z.string().max(1000).optional(),
+    })).max(300),
+    status: z.enum(['em_andamento', 'finalizado', 'sem_resposta', 'erro']),
+    resumo: z.string().max(3000).default(''), preco: z.string().max(200).default(''),
+    proxima_visita: z.string().datetime({ offset: true }).optional().describe('Quando voltar na conversa (vazio = não voltar mais)'),
+  }, async (a, { db }) => ({ resultado: await get(db.rpc('save_spy_funnel', { target_spy: a.spy_offer_id, steps: a.mensagens, status: a.status, summary: a.resumo, price: a.preco, next_check: a.proxima_visita ?? null })) })),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default('') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas });
     const url = cleanSpyLink(v.url);
