@@ -1,0 +1,2 @@
+-- save_spy_funnel: guarda as transcrições feitas no app (por file_id) quando a conversa é regravada nas revisitas.
+-- Versão completa aplicada no Supabase.
