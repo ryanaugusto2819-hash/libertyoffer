@@ -52,3 +52,11 @@ export const getSpyLibrarySummaries = createServerFn({ method: 'GET' }).middlewa
   for (const [id, n] of Object.entries(fromPages)) result[id] ??= { cover_url: '', started_on: null, active_ads: n, total_reach: 0 };
   return result;
 });
+
+// Informações da oferta preenchidas pela IA (e o preço visto no funil).
+export type SpyOfferInfo = { product_type: string; unique_mechanism: string; problem_mechanism: string; ai_description: string; ai_info_at: string | null; funnel_price: string };
+export const getSpyOfferInfo = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid() }).parse(v)).handler(async ({ data, context }): Promise<SpyOfferInfo> => {
+  const r = await (context.supabase as any).from('spy_offers').select('product_type,unique_mechanism,problem_mechanism,ai_description,ai_info_at,funnel_price').eq('id', data.id).maybeSingle();
+  if (r.error) throw new Error(r.error.message);
+  return r.data ?? { product_type: '', unique_mechanism: '', problem_mechanism: '', ai_description: '', ai_info_at: null, funnel_price: '' };
+});

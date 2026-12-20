@@ -12,6 +12,7 @@ import { spyOfferSchema, isSpyResearchOffer } from '@/lib/operations-schemas';
 import { offerStatuses } from '@/lib/dr-schemas';
 import { SpyLibraryPanel, daysRunning } from './spy-library';
 import { SpyFunnelPanel } from './spy-funnel';
+import { SpyOfferInfoPanel } from './spy-info';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { fileUrl } from '@/lib/dr.functions';
@@ -113,13 +114,13 @@ export function SpyOffers() {
 }
 export function SpyOfferDetail({ id }: { id: string }) {
   const q = useOperations('spy'); const w = useWorkspace(); const canWrite = useCanWrite(); const admin = useIsAdmin(); const qc = useQueryClient(); const save = useServerFn(saveSpyOffer); const remove = useServerFn(deleteSpyOffer); const navigate = useNavigate();
-  const [tab, setTab] = useState('Dashboard'); const [edit, setEdit] = useState(false); const [busy, setBusy] = useState(false); const [deleteOpen,setDeleteOpen]=useState(false); const [confirmation,setConfirmation]=useState(''); const [deleting,setDeleting]=useState(false);
+  const [tab, setTab] = useState('Biblioteca'); const [edit, setEdit] = useState(false); const [busy, setBusy] = useState(false); const [deleteOpen,setDeleteOpen]=useState(false); const [confirmation,setConfirmation]=useState(''); const [deleting,setDeleting]=useState(false);
   const offer = q.data?.spyOffers.find(o => o.id === id);
   if (q.isPending) return <Empty title="Carregando oferta…" />;
   if (q.isError) return <Empty title="Não foi possível carregar a oferta" description={q.error.message} />;
   if (!offer) return <Empty title="Oferta SPY não encontrada" />;
   if (offer.operational_offer_id) return <Empty title="Oferta em operação" action={<Link to="/ofertas/$id" params={{id:offer.operational_offer_id}}>Abrir em Ofertas →</Link>}/>;
-  const tabs = ['Dashboard', 'Fluxo do WhatsApp', 'Informações', 'Entregáveis'];
+  const tabs = ['Biblioteca', 'Fluxo do WhatsApp', 'Informações', 'Entregáveis'];
   const cover = w.files.filter(f=>f.spy_offer_id===id&&f.spy_section==='cover'&&f.mime_type.startsWith('image')).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];
   return <>
     <Link to="/spy" className="back-link">← Central de SPY</Link>
@@ -129,7 +130,7 @@ export function SpyOfferDetail({ id }: { id: string }) {
     }}><Archive /></Button>{admin&&<Button variant="ghost" size="icon" title="Excluir oferta SPY" aria-label="Excluir oferta SPY" onClick={()=>setDeleteOpen(true)}><Trash2/></Button>}</>} />
     <div className="mb-4 max-w-sm"><SpyStatusControl offer={offer}/></div>
     <div className="tabs-bar">{tabs.map(t => <Button variant="ghost" key={t} className={tab === t ? 'tab-active' : ''} onClick={() => setTab(t)}>{t}</Button>)}</div>
-    {tab === 'Informações' ? <><SpyCoverGenerator offerId={id} offerName={offer.name} current={cover} canGenerate={canWrite} onSaved={()=>refreshWorkspace(qc,'files')}/><section className="settings-section"><h2>Informações da oferta</h2><dl className="details-list"><div><dt>Produto</dt><dd>{offer.product || '—'}</dd></div><div><dt>Nicho</dt><dd>{offer.niche || '—'}</dd></div><div><dt>País</dt><dd>{offer.country || '—'}</dd></div><div><dt>Idioma</dt><dd>{offer.language}</dd></div></dl><div className="link-list">{[['Biblioteca de anúncios', offer.library_url], ['Página de vendas', offer.sales_url], ['WhatsApp', offer.whatsapp_url]].map(([label, url]) => url && <a key={label} href={url} target="_blank" rel="noreferrer">{label}<ExternalLink size={16} /></a>)}</div><h3>Observações</h3><p className="muted whitespace-pre-wrap">{offer.notes || 'Nenhuma observação.'}</p></section></> : tab === 'Dashboard' ? <SpyLibraryPanel offerId={id} /> : tab === 'Fluxo do WhatsApp' ? <><SpyFunnelPanel offerId={id} /><section className="settings-section"><h2>Arquivos do fluxo</h2><FilePanel key={tab} spy_offer_id={id} spy_section="whatsapp_flow" label={tab} editable={canWrite} /></section></> : <section className="settings-section"><h2>{tab}</h2><FilePanel key={tab} spy_offer_id={id} spy_section={tab === 'Fluxo do WhatsApp' ? 'whatsapp_flow' : 'deliverables'} label={tab} editable={canWrite} /></section>}
+    {tab === 'Informações' ? <SpyOfferInfoPanel offer={offer} canWrite={canWrite} cover={<SpyCoverGenerator offerId={id} offerName={offer.name} current={cover} canGenerate={canWrite} onSaved={()=>refreshWorkspace(qc,'files')}/>} /> : tab === 'Biblioteca' ? <SpyLibraryPanel offerId={id} /> : tab === 'Fluxo do WhatsApp' ? <><SpyFunnelPanel offerId={id} /><section className="settings-section"><h2>Arquivos do fluxo</h2><FilePanel key={tab} spy_offer_id={id} spy_section="whatsapp_flow" label={tab} editable={canWrite} /></section></> : <section className="settings-section"><h2>{tab}</h2><FilePanel key={tab} spy_offer_id={id} spy_section={tab === 'Fluxo do WhatsApp' ? 'whatsapp_flow' : 'deliverables'} label={tab} editable={canWrite} /></section>}
     <SpyOfferForm key={offer.id} open={edit} setOpen={setEdit} offer={offer} />
     <AlertDialog open={deleteOpen} onOpenChange={open=>{setDeleteOpen(open);if(!open)setConfirmation('');}}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir oferta da Central de SPY?</AlertDialogTitle><AlertDialogDescription>Esta ação excluirá permanentemente a oferta pesquisada, os anúncios, as transcrições e todos os arquivos anexados. Digite <strong>{offer.name}</strong> para confirmar.</AlertDialogDescription></AlertDialogHeader><Input aria-label="Nome da oferta SPY para confirmar exclusão" value={confirmation} onChange={e=>setConfirmation(e.target.value)} placeholder={offer.name}/><AlertDialogFooter><AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel><AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={deleting||confirmation!==offer.name} onClick={async e=>{e.preventDefault();setDeleting(true);try{const result=await remove({data:{id,confirmation_name:confirmation}});await Promise.all([qc.invalidateQueries({queryKey:['operations','spy']}),refreshWorkspace(qc,'files')]);toast.success(result.storageCleanupPending?'Oferta excluída; alguns arquivos aguardam limpeza':'Oferta SPY excluída permanentemente');setDeleteOpen(false);await navigate({to:'/spy'});}catch(error){toast.error(errorMessage(error));}finally{setDeleting(false);}}}>{deleting?'Excluindo…':'Excluir permanentemente'}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>;
