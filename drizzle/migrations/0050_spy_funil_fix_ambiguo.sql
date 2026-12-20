@@ -1,0 +1,2 @@
+-- save_spy_funnel: parâmetros "status/summary/price" conflitavam com colunas de spy_offers ("column reference status is ambiguous").
+-- Ver a versão aplicada no Supabase (mesma função, com os parâmetros qualificados por save_spy_funnel.*).
