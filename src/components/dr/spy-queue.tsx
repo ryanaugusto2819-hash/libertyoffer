@@ -53,7 +53,7 @@ export function SpyLinkForm({ open, setOpen }: { open: boolean; setOpen: (v: boo
       </Field>
       {kind === 'instagram' && <Field label="WhatsApp do vendedor (opcional)" wide>
         <Input inputMode="tel" maxLength={40} placeholder="Ex.: +55 11 99999-8888" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} />
-        <span className="muted text-xs">Com o número, o celular só lê o anúncio (não clica no botão nem manda mensagem) e a IA chama o vendedor direto pelo WhatsApp Web.</span>
+        <span className="muted text-xs">Com o número, o celular em nuvem nem é usado: o post é lido pelo navegador do PC (uma IA lê quem anuncia e o texto) e a IA chama o vendedor direto pelo WhatsApp Web.</span>
       </Field>}
       {kind === 'instagram' && whatsapp.replace(/\D/g, '').length >= 10 && <Field label="Mensagem para enviar nesse número (opcional)" wide>
         <Textarea maxLength={1000} rows={2} placeholder="Ex.: Olá, vi o anúncio e quero saber mais!" value={message} onChange={e => setMessage(e.target.value)} />
