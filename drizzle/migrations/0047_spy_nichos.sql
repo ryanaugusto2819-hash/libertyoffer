@@ -1,0 +1,2 @@
+-- Spy pela Biblioteca: spy_niches (nicho, ofertas de exemplo, palavras-chave da IA, busca automática) e spy_niche_log.
+-- (aplicada no Supabase pela migração "spy_nichos")

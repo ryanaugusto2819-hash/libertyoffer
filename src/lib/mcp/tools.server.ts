@@ -458,6 +458,23 @@ export const tools: Tool[] = [
       return { ...o, anuncios_na_biblioteca: mine.length, anuncio_principal: mine[0] ?? null };
     }) };
   }),
+  T('listar_nichos_spy', 'Nichos do spy pela Biblioteca', 'read', 'Nichos com palavras-chave para achar ofertas na Biblioteca. Indica o que está pendente: gerar palavras-chave e/ou buscar.', {}, async (_a, { db }) => {
+    const rows = await get(db.from('spy_niches').select('*').order('created_at')) as any[];
+    const day = Date.now() - 23 * 3600_000;
+    return { nichos: rows.map(n => ({ ...n,
+      gerar_palavras: n.keywords_status === 'pendente',
+      buscar: n.keywords.length > 0 && ((n.search_requested_at && (!n.last_search_at || n.search_requested_at > n.last_search_at)) || (n.auto_search && (!n.last_search_at || new Date(n.last_search_at).getTime() < day))) })) };
+  }),
+  T('salvar_palavras_nicho_spy', 'Salvar palavras-chave do nicho', 'write', 'Grava as palavras-chave geradas pela IA para um nicho.', { id: id('do nicho'), palavras: z.array(z.string().min(2).max(80)).max(60), status: z.enum(['pronto', 'erro']), nota: z.string().max(2000).default('') }, async (a, { db }) =>
+    ({ nicho: await get(db.from('spy_niches').update({ keywords: a.palavras, keywords_status: a.status, keywords_note: a.nota, updated_at: new Date().toISOString() }).eq('id', a.id).select('id,keywords').single()) })),
+  T('registrar_busca_nicho_spy', 'Registrar busca do nicho', 'write', 'Registra o resultado de uma busca de ofertas na Biblioteca por um nicho (log por palavra-chave).', { id: id('do nicho'), novas_ofertas: z.int().min(0), log: z.array(z.object({ palavra: z.string().max(80), paginas: z.int().min(0), novas: z.int().min(0), nota: z.string().max(500).default('') })).max(80) }, async (a, { db }) => {
+    if (a.log.length) await get(db.from('spy_niche_log').insert(a.log.map((l: { palavra: string; paginas: number; novas: number; nota: string }) => ({ niche_id: a.id, keyword: l.palavra, pages_found: l.paginas, new_offers: l.novas, note: l.nota }))).select('id'));
+    return { nicho: await get(db.from('spy_niches').update({ last_search_at: new Date().toISOString(), last_search_new: a.novas_ofertas }).eq('id', a.id).select('id').single()) };
+  }),
+  T('paginas_conhecidas_spy', 'Páginas já no SPY', 'read', 'IDs de todas as páginas da Biblioteca que já estão ligadas a alguma oferta SPY (para não trazer de novo).', {}, async (_a, { db }) => {
+    const rows = await get(db.from('spy_offer_pages').select('page_id').limit(20000)) as { page_id: string }[];
+    return { page_ids: [...new Set(rows.map(r => r.page_id))] };
+  }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp });
     const url = cleanSpyLink(v.url);
