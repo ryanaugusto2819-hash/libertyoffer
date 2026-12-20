@@ -25,31 +25,44 @@ export const getSpyLibrary = createServerFn({ method: 'GET' }).middleware([requi
 });
 
 // Resumo de cada oferta para os cards da Central de SPY: capa do anúncio de origem, tempo ativa, anúncios e alcance.
-export type SpyOfferSummary = { cover_url: string; started_on: string | null; active_ads: number; total_reach: number };
+export type SpyOfferSummary = { cover_url: string; started_on: string | null; active_ads: number; total_reach: number; reach_per_day: number; new_ads: number; validated_ads: number };
+/** Anúncio com 5.000+ de alcance por dia ganha o rótulo VALIDADO. */
+export const VALIDADO_POR_DIA = 5_000;
 
 export const getSpyLibrarySummaries = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const s = context.supabase as any;
-  const [ads, pages] = await Promise.all([
-    s.from('spy_library_ads').select('spy_offer_id,is_origin,cover_url,started_on,active,reach').limit(10000),
+  const [ads, pages, offers] = await Promise.all([
+    s.from('spy_library_ads').select('spy_offer_id,is_origin,cover_url,started_on,ended_on,active,reach,created_at').limit(20000),
     s.from('spy_offer_pages').select('spy_offer_id,active_ads').limit(5000),
+    s.from('spy_offers').select('id,ads_seen_at').limit(5000),
   ]);
-  for (const r of [ads, pages]) if (r.error) throw new Error(r.error.message);
-  const out: Record<string, SpyOfferSummary & { _cover_rank: number; _counted: number }> = {};
-  const get = (id: string) => (out[id] ??= { cover_url: '', started_on: null, active_ads: 0, total_reach: 0, _cover_rank: -1, _counted: 0 });
-  for (const a of ads.data as { spy_offer_id: string; is_origin: boolean; cover_url: string; started_on: string | null; active: boolean; reach: number | null }[]) {
+  for (const r of [ads, pages, offers]) if (r.error) throw new Error(r.error.message);
+  const seen: Record<string, string> = Object.fromEntries((offers.data as { id: string; ads_seen_at: string }[]).map(o => [o.id, o.ads_seen_at]));
+  const now = Date.now();
+  const days = (start: string | null, end: string | null) => start ? Math.max(1, Math.floor(((end ? new Date(end + 'T00:00:00').getTime() : now) - new Date(start + 'T00:00:00').getTime()) / 86_400_000)) : 1;
+  type Acc = SpyOfferSummary & { _rank: number; _counted: number };
+  const out: Record<string, Acc> = {};
+  const get = (id: string) => (out[id] ??= { cover_url: '', started_on: null, active_ads: 0, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0, _rank: -1, _counted: 0 });
+  for (const a of ads.data as { spy_offer_id: string; is_origin: boolean; cover_url: string; started_on: string | null; ended_on: string | null; active: boolean; reach: number | null; created_at: string }[]) {
     const o = get(a.spy_offer_id);
     if (a.started_on && (!o.started_on || a.started_on < o.started_on)) o.started_on = a.started_on;
     o.total_reach += a.reach ?? 0;
-    if (a.active) o._counted += 1;
-    // capa: anúncio de origem > maior alcance ativo > qualquer um
+    if (a.active) {
+      o._counted += 1;
+      const perDay = (a.reach ?? 0) / days(a.started_on, a.ended_on);
+      o.reach_per_day += perDay;
+      if (perDay >= VALIDADO_POR_DIA) o.validated_ads += 1;
+    }
+    const vist = seen[a.spy_offer_id];
+    if (vist && a.created_at > vist) o.new_ads += 1;
     const rank = !a.cover_url ? -1 : a.is_origin ? 1e15 : (a.active ? 1e12 : 0) + (a.reach ?? 0);
-    if (rank > o._cover_rank) { o._cover_rank = rank; o.cover_url = a.cover_url; }
+    if (rank > o._rank) { o._rank = rank; o.cover_url = a.cover_url; }
   }
   const fromPages: Record<string, number> = {};
   for (const p of pages.data as { spy_offer_id: string; active_ads: number | null }[]) fromPages[p.spy_offer_id] = (fromPages[p.spy_offer_id] ?? 0) + (p.active_ads ?? 0);
   const result: Record<string, SpyOfferSummary> = {};
-  for (const [id, o] of Object.entries(out)) result[id] = { cover_url: o.cover_url, started_on: o.started_on, active_ads: Math.max(o._counted, fromPages[id] ?? 0), total_reach: o.total_reach };
-  for (const [id, n] of Object.entries(fromPages)) result[id] ??= { cover_url: '', started_on: null, active_ads: n, total_reach: 0 };
+  for (const [id, o] of Object.entries(out)) { const { _rank, _counted, ...rest } = o; result[id] = { ...rest, reach_per_day: Math.round(o.reach_per_day), active_ads: Math.max(_counted, fromPages[id] ?? 0) }; }
+  for (const [id, n] of Object.entries(fromPages)) result[id] ??= { cover_url: '', started_on: null, active_ads: n, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0 };
   return result;
 });
 

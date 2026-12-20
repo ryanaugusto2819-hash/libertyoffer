@@ -60,52 +60,52 @@ export function SpyLinkForm({ open, setOpen }: { open: boolean; setOpen: (v: boo
   </Modal>;
 }
 
-export function SpyQueuePanel({ open, setOpen, isAdmin }: { open: boolean; setOpen: (v: boolean) => void; isAdmin: boolean }) {
-  const q = useSpyQueue(); const review = useServerFn(reviewSpyOffer); const qc = useQueryClient();
-  const [busy, setBusy] = useState<string | null>(null);
-  const decide = async (id: string, decision: 'aprovada' | 'reprovada') => {
-    if (decision === 'reprovada' && !window.confirm('Reprovar esta oferta? Ela sai do painel e fica arquivada.')) return;
-    setBusy(id);
-    try {
-      await review({ data: { id, decision } });
-      await Promise.all([qc.invalidateQueries({ queryKey: ['spy-queue'] }), qc.invalidateQueries({ queryKey: ['operations', 'spy'] })]);
-      toast.success(decision === 'aprovada' ? 'Oferta aprovada' : 'Oferta reprovada');
-    } catch (error) { toast.error(errorMessage(error)); } finally { setBusy(null); }
-  };
-  return <Modal open={open} onOpenChange={setOpen} title="Fila do SPY automático">
-    {q.isError ? <Empty title="Não foi possível carregar a fila" description={q.error.message} /> : q.isPending ? <Empty title="Carregando…" /> : <div className="grid gap-6">
-      <section className="grid gap-3">
-        <h3 className="font-semibold">Aguardando aprovação ({q.data.pending.length})</h3>
-        {!q.data.pending.length ? <p className="muted text-sm">Nenhuma oferta esperando.</p> : q.data.pending.map(o => {
-          const pages = q.data.pages.filter(p => p.spy_offer_id === o.id);
-          const ads = pages.reduce((n, p) => n + (p.active_ads ?? 0), 0);
-          return <article key={o.id} className="rounded-md border p-3 grid gap-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <Link to="/spy/$id" params={{ id: o.id }} className="font-medium break-words min-w-0">{o.name}</Link>
-              <span className="muted text-xs">{o.source === 'manual' ? 'Link manual' : o.source === 'biblioteca' ? 'Biblioteca' : 'Instagram'}{o.search_term && ` · ${o.search_term}`}</span>
-            </div>
-            {o.ad_text && <p className="text-sm line-clamp-3 whitespace-pre-wrap">{o.ad_text}</p>}
-            <div className="muted text-xs flex flex-wrap gap-x-4 gap-y-1">
-              {o.whatsapp_phone && <span>WhatsApp {o.whatsapp_phone}</span>}
-              {o.post_url && <a href={o.post_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">Post no Instagram<ExternalLink size={12} /></a>}
-              <span>{pages.length} {pages.length === 1 ? 'página' : 'páginas'} · {ads} anúncios ativos</span>
-              {pages.filter(p => p.library_url).map(p => <a key={p.library_url} href={p.library_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{p.page_name || 'Biblioteca'}<ExternalLink size={12} /></a>)}
-            </div>
-            <OriginBadge status={o.origin_status} notes={o.origin_notes} origin={q.data.origins.find(x => x.spy_offer_id === o.id)} />
-            {isAdmin && <div className="flex gap-2"><Button size="sm" disabled={busy === o.id} onClick={() => decide(o.id, 'aprovada')}><Check />Aprovar</Button><Button size="sm" variant="outline" disabled={busy === o.id} onClick={() => decide(o.id, 'reprovada')}><X />Reprovar</Button></div>}
-          </article>;
-        })}
-      </section>
-      <section className="grid gap-2">
-        <h3 className="font-semibold">Links enviados</h3>
-        {!q.data.jobs.length ? <p className="muted text-sm">Nenhum link enviado ainda.</p> : <ul className="grid gap-2">{q.data.jobs.map(j => <li key={j.id} className="text-sm flex flex-wrap items-center gap-2">
-          <span className="rounded border px-2 py-0.5 text-xs">{STATUS_LABEL[j.status] ?? j.status}</span>
-          <span className="muted text-xs">{KIND_LABEL[j.kind as keyof typeof KIND_LABEL] ?? j.kind}</span>
-          <a href={j.url} target="_blank" rel="noreferrer" className="break-all underline min-w-0 flex-1">{j.url}</a>
-          {j.spy_offer_id && <Link to="/spy/$id" params={{ id: j.spy_offer_id }} className="text-xs underline">ver oferta</Link>}
-          {j.status === 'erro' && j.error && <span className="text-xs text-destructive w-full">{j.error}</span>}
-        </li>)}</ul>}
-      </section>
+const JOB_STYLE: Record<string, [string, string]> = {
+  aguardando: ['Aguardando', 'bg-sky-500/15 text-sky-400'],
+  processando: ['Processando', 'bg-amber-500/15 text-amber-400'],
+  concluida: ['Concluído', 'bg-emerald-500/15 text-emerald-400'],
+  erro: ['Erro', 'bg-red-500/15 text-red-400'],
+};
+function shortUrl(u: string) {
+  try { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname).replace(/\/$/, ''); } catch { return u; }
+}
+function ago(iso: string) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`;
+}
+
+export function SpyQueuePanel({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void; isAdmin: boolean }) {
+  const q = useSpyQueue();
+  const [filter, setFilter] = useState<'todos' | 'aguardando' | 'processando' | 'concluida' | 'erro'>('todos');
+  const jobs = q.data?.jobs ?? [];
+  const count = (k: string) => jobs.filter(j => j.status === k).length;
+  const list = jobs.filter(j => filter === 'todos' || j.status === filter);
+  return <Modal open={open} onOpenChange={setOpen} title="Fila de links do SPY">
+    {q.isError ? <Empty title="Não foi possível carregar a fila" description={q.error.message} /> : q.isPending ? <Empty title="Carregando…" /> : <div className="grid gap-4">
+      <p className="muted text-sm">As ofertas entram direto na Central de SPY como <strong>Pendente</strong>. Aqui você acompanha só os links que mandou para o spy.</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{(['aguardando', 'processando', 'concluida', 'erro'] as const).map(k => {
+        const [label, cls] = JOB_STYLE[k]!;
+        return <button key={k} type="button" onClick={() => setFilter(filter === k ? 'todos' : k)} className={`rounded-xl border p-3 text-left transition ${filter === k ? 'border-primary' : 'hover:border-primary/40'}`}>
+          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>{label}</span>
+          <p className="mt-1 text-2xl font-bold tabular-nums">{count(k)}</p>
+        </button>;
+      })}</div>
+      {!list.length ? <p className="muted text-sm">Nenhum link {filter !== 'todos' ? 'nesse status' : 'enviado ainda'}.</p> : <ul className="grid gap-2">{list.map(j => {
+        const [label, cls] = JOB_STYLE[j.status] ?? [j.status, 'bg-muted'];
+        return <li key={j.id} className="rounded-xl border bg-card p-3 grid gap-2">
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${cls}`}>{j.status === 'processando' && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}{label}</span>
+            <span className="muted shrink-0 text-xs">{KIND_LABEL[j.kind as keyof typeof KIND_LABEL] ?? j.kind}</span>
+            <a href={j.url} target="_blank" rel="noreferrer" title={j.url} className="min-w-0 flex-1 truncate text-sm hover:underline">{shortUrl(j.url)}</a>
+            <span className="muted shrink-0 text-[11px]">{ago(j.created_at)}</span>
+          </div>
+          {(j.whatsapp_phone || j.spy_offer_id) && <div className="flex flex-wrap items-center gap-2 text-xs">
+            {j.whatsapp_phone && <span className="rounded-full bg-muted px-2 py-0.5">WhatsApp {j.whatsapp_phone}</span>}
+            {j.spy_offer_id && <Link to="/spy/$id" params={{ id: j.spy_offer_id }} className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 font-medium text-primary hover:bg-primary/25">Ver oferta<ExternalLink size={11} /></Link>}
+          </div>}
+          {j.status === 'erro' && j.error && <p className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs text-red-400">{j.error}</p>}
+        </li>;
+      })}</ul>}
     </div>}
   </Modal>;
 }
@@ -113,7 +113,7 @@ export function SpyQueuePanel({ open, setOpen, isAdmin }: { open: boolean; setOp
 /** Botões da Central de SPY: colar link e abrir a fila (com contador de pendentes). */
 export function SpyQueueActions({ canWrite, isAdmin }: { canWrite: boolean; isAdmin: boolean }) {
   const [link, setLink] = useState(false); const [queue, setQueue] = useState(false);
-  const q = useSpyQueue(); const pending = q.data?.pending.length ?? 0;
+  const q = useSpyQueue(); const pending = (q.data?.jobs ?? []).filter(j => j.status === 'aguardando' || j.status === 'processando').length;
   return <>
     {canWrite && <Button variant="outline" onClick={() => setLink(true)}><Link2 />Adicionar por link</Button>}
     <Button variant={pending ? 'secondary' : 'ghost'} onClick={() => setQueue(true)}><Inbox />Fila{pending > 0 && ` (${pending})`}</Button>

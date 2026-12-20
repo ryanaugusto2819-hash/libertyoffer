@@ -28,8 +28,15 @@ export const getSpyQueue = createServerFn({ method: 'GET' }).middleware([require
   return { pending: pending.data, jobs: jobs.data, pages: (pages.data ?? []) as { spy_offer_id: string; page_name: string; active_ads: number | null; library_url: string }[], origins: (origins.data ?? []) as { spy_offer_id: string; library_ad_id: string; started_on: string | null; snapshot_url: string }[] };
 });
 
-export const reviewSpyOffer = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid(), decision: z.enum(['aprovada', 'reprovada']) }).parse(v)).handler(async ({ data, context }) => {
+export const reviewSpyOffer = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid(), decision: z.enum(['pendente', 'aprovada', 'reprovada']) }).parse(v)).handler(async ({ data, context }) => {
   const r = await context.supabase.rpc('review_spy_offer', { target_spy: data.id, decision: data.decision });
+  if (r.error) throw new Error(r.error.message);
+  return { ok: true };
+});
+
+// Abrir a oferta zera a notificação de anúncios novos.
+export const markSpyOfferSeen = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid() }).parse(v)).handler(async ({ data, context }) => {
+  const r = await (context.supabase as any).rpc('mark_spy_offer_seen', { target_spy: data.id });
   if (r.error) throw new Error(r.error.message);
   return { ok: true };
 });

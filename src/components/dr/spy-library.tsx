@@ -5,7 +5,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { CalendarClock, ChevronDown, Download, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { getSpyLibrary, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
+import { getSpyLibrary, VALIDADO_POR_DIA, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
 import { Button } from '@/components/ui/button';
 import { Empty, errorMessage } from './common';
 
@@ -104,6 +104,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
             </button>
           : <div className="h-full w-full grid place-items-center p-4 text-center text-sm text-white/80">{broken ? 'O link da Meta venceu. Ele é renovado na próxima atualização diária.' : 'Sem capa ainda.'}</div>}
       {ad.is_origin && <span className="absolute left-2 top-2 rounded bg-emerald-600 px-2 py-0.5 text-xs text-white">Anúncio de origem</span>}
+      {ad.active && perDay !== null && perDay >= VALIDADO_POR_DIA && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-orange-500 px-2 py-0.5 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(249,115,22,0.85)]"><span className="absolute inset-0 animate-ping rounded-full bg-orange-500/40" /><span className="relative">VALIDADO</span></span>}
     </div>
     <div className="p-3 grid gap-3 text-sm">
       {/* Números em destaque */}
