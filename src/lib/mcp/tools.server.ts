@@ -403,6 +403,22 @@ export const tools: Tool[] = [
     resumo: z.string().max(3000).default(''), preco: z.string().max(200).default(''),
     proxima_visita: z.string().datetime({ offset: true }).optional().describe('Quando voltar na conversa (vazio = não voltar mais)'),
   }, async (a, { db }) => ({ resultado: await get(db.rpc('save_spy_funnel', { target_spy: a.spy_offer_id, steps: a.mensagens, status: a.status, summary: a.resumo, price: a.preco, next_check: a.proxima_visita ?? null })) })),
+  T('buscar_ofertas_spy', 'Buscar ofertas SPY existentes', 'read', 'Procura ofertas SPY já cadastradas pelo nome, página, texto do anúncio ou nome das páginas da Biblioteca (para não duplicar a mesma oferta).', { termo: z.string().min(2).max(120) }, async (a, { db }) => {
+    const t = `%${a.termo.replace(/[%_]/g, ' ')}%`;
+    const [byOffer, byPage] = await Promise.all([
+      get(db.from('spy_offers').select('id,name,page_name,whatsapp_phone,review_status').or(`name.ilike.${t},page_name.ilike.${t},ad_text.ilike.${t}`).limit(15)),
+      get(db.from('spy_offer_pages').select('spy_offer_id,page_name').ilike('page_name', t).limit(30)),
+    ]) as [any[], any[]];
+    const ids = [...new Set([...byOffer.map(o => o.id), ...byPage.map(p => p.spy_offer_id)])].slice(0, 15);
+    if (!ids.length) return { ofertas: [] };
+    const [offers, pages] = await Promise.all([
+      get(db.from('spy_offers').select('id,name,page_name,whatsapp_phone,review_status').in('id', ids)),
+      get(db.from('spy_offer_pages').select('spy_offer_id,page_id,page_name,active_ads').in('spy_offer_id', ids)),
+    ]) as [any[], any[]];
+    return { ofertas: offers.map(o => ({ ...o, paginas: pages.filter(p => p.spy_offer_id === o.id).map(({ spy_offer_id, ...p }) => p) })) };
+  }),
+  T('juntar_ofertas_spy', 'Juntar ofertas SPY duplicadas', 'write', 'Junta uma oferta duplicada (origem) dentro da principal (destino): move páginas, anúncios, funil e arquivos e apaga a duplicada. A unidade é a OFERTA, não a página.', { origem: id('da oferta duplicada (some)'), destino: id('da oferta principal (fica)') }, async (a, { db }) =>
+    ({ resultado: await get(db.rpc('merge_spy_offers', { src: a.origem, dst: a.destino })) })),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp });
     const url = cleanSpyLink(v.url);

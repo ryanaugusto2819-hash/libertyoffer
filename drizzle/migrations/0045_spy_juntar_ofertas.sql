@@ -1,0 +1,3 @@
+-- A unidade do SPY é a OFERTA, não a página: merge_spy_offers(src, dst) move páginas, anúncios, funil,
+-- links, referências e arquivos da oferta duplicada para a principal e apaga a duplicada.
+-- (corpo aplicado no Supabase pela migração "spy_juntar_ofertas")
