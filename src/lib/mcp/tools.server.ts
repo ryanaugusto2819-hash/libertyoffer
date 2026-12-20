@@ -419,6 +419,45 @@ export const tools: Tool[] = [
   }),
   T('juntar_ofertas_spy', 'Juntar ofertas SPY duplicadas', 'write', 'Junta uma oferta duplicada (origem) dentro da principal (destino): move páginas, anúncios, funil e arquivos e apaga a duplicada. A unidade é a OFERTA, não a página.', { origem: id('da oferta duplicada (some)'), destino: id('da oferta principal (fica)') }, async (a, { db }) =>
     ({ resultado: await get(db.rpc('merge_spy_offers', { src: a.origem, dst: a.destino })) })),
+  T('obter_filtro_spy', 'Critérios do filtro da IA', 'read', 'Configuração do pré-filtro de ofertas: se está ligado e os critérios (prompt) escritos pelo administrador.', {}, async (_a, { db }) => {
+    const r = await db.from('spy_settings').select('value').eq('key', 'filtro').maybeSingle();
+    if (r.error) throw new ToolError(r.error.message);
+    return { filtro: r.data?.value ?? { ativo: false, criterios: '' } };
+  }),
+  T('transcrever_anuncio_spy', 'Transcrever anúncio da Biblioteca', 'write', 'Transcreve o áudio do vídeo de um anúncio da Biblioteca (guarda a transcrição; não cobra de novo).', { library_ad_id: z.string().regex(/^\d+$/) }, async (a, { db }) => {
+    const ad = await one(db.from('spy_library_ads').select('id,video_url,transcript').eq('library_ad_id', a.library_ad_id), 'Anúncio');
+    if (ad.transcript) return { transcricao: ad.transcript, reaproveitada: true };
+    if (!ad.video_url) return { transcricao: '', motivo: 'anúncio sem vídeo' };
+    const apiKey = process.env['OPENAI_API_KEY']?.replace(/\s+/g, '');
+    if (!apiKey) throw new ToolError('A chave de IA não está configurada.');
+    const video = await fetch(ad.video_url);
+    if (!video.ok) throw new ToolError('O link do vídeo venceu; ele é renovado na atualização diária da Biblioteca.');
+    const blob = await video.blob();
+    if (blob.size > 20 * 1024 * 1024) return { transcricao: '', motivo: 'vídeo maior que 20 MB' };
+    const { transcribe } = await import('../ai/transcribe.server');
+    const r = await transcribe({ baseURL: 'https://api.openai.com', apiKey, model: 'gpt-transcribe', maxFileBytes: 20 * 1024 * 1024, audioOnly: false }, new File([blob], `${a.library_ad_id}.mp4`, { type: 'video/mp4' }), { buffered: true });
+    const body = await r.json().catch(() => null) as { text?: string; error?: { message?: string } } | null;
+    if (!r.ok) throw new ToolError(body?.error?.message || `Transcrição falhou (${r.status}).`);
+    const text = (body?.text ?? '').trim();
+    await get(db.from('spy_library_ads').update({ transcript: text }).eq('id', ad.id).select('id'));
+    return { transcricao: text };
+  }),
+  T('registrar_filtro_spy', 'Registrar decisão do filtro da IA', 'write', 'Grava a decisão do pré-filtro numa oferta e no log: recusada vai para Recusadas; manual (link colado) é aprovada direto; aprovada/analise ficam Pendente.', {
+    spy_offer_id: id('da oferta SPY'), decisao: z.enum(['aprovada', 'recusada', 'analise', 'manual']), categoria: z.string().max(200).default(''),
+    motivo: z.string().max(2000).default(''), library_ad_id: z.string().max(40).default(''), analisado: z.string().max(4000).default('').describe('Trecho do que foi analisado (transcrição/texto)'),
+  }, async (a, { db }) => {
+    await get(db.rpc('apply_spy_filter', { target_spy: a.spy_offer_id, decision: a.decisao, category: a.categoria, reason: a.motivo, ad_id: a.library_ad_id, analyzed: a.analisado }));
+    return { ok: true };
+  }),
+  T('ofertas_para_filtrar_spy', 'Ofertas para o filtro da IA', 'read', 'Ofertas novas (pendentes, ainda sem decisão do filtro) com o anúncio de maior alcance de cada uma.', { limite: z.int().min(1).max(30).default(10) }, async (a, { db }) => {
+    const offers = await get(db.from('spy_offers').select('id,name,page_name,ad_text,source,whatsapp_phone,post_url').eq('review_status', 'pendente').eq('archived', false).eq('ai_filter_status', '').order('created_at').limit(a.limite)) as any[];
+    if (!offers.length) return { ofertas: [] };
+    const ads = await get(db.from('spy_library_ads').select('spy_offer_id,library_ad_id,body_text,cta_text,link_url,display_format,cover_url,video_url,reach,active,transcript').in('spy_offer_id', offers.map(o => o.id))) as any[];
+    return { ofertas: offers.map(o => {
+      const mine = ads.filter(x => x.spy_offer_id === o.id).sort((x, y) => Number(y.active) - Number(x.active) || (y.reach ?? 0) - (x.reach ?? 0));
+      return { ...o, anuncios_na_biblioteca: mine.length, anuncio_principal: mine[0] ?? null };
+    }) };
+  }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp });
     const url = cleanSpyLink(v.url);

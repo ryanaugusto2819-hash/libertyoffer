@@ -14,6 +14,7 @@ import { offerStatuses } from '@/lib/dr-schemas';
 import { SpyLibraryPanel, daysRunning, CPM_REFERENCIA } from './spy-library';
 import { SpyFunnelPanel } from './spy-funnel';
 import { SpyOfferInfoPanel } from './spy-info';
+import { SpyFilterButton } from './spy-filter';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { fileUrl } from '@/lib/dr.functions';
@@ -155,7 +156,7 @@ export function SpyOffers() {
   const shown = offers.filter(o => scale === 'todas' || scaleStatus(summaries.data?.[o.id]) === scale).sort((a, b) => sort === 'recent' ? (b.created_at ?? '').localeCompare(a.created_at ?? '') : sorters[sort](b.id) - sorters[sort](a.id));
   const count = (k: 'escalada' | 'teste') => offers.filter(o => scaleStatus(summaries.data?.[o.id]) === k).length;
   return <>
-    <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={<><SpyQueueActions canWrite={canWrite} isAdmin={isAdmin} />{canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>}</>} />
+    <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={<>{isAdmin && <SpyFilterButton />}<SpyQueueActions canWrite={canWrite} isAdmin={isAdmin} />{canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>}</>} />
     <div className="filterbar"><div className="filter-search"><Search size={16} /><Input aria-label="Buscar ofertas SPY" placeholder="Buscar ofertas, produtos ou nichos…" value={search} onChange={e => setSearch(e.target.value)} /></div><div className="flex flex-wrap gap-1.5 text-xs">{([['ativas', 'Todas'], ['pendente', `Pendentes · ${reviewCount('pendente')}`], ['aprovada', `Monitorando · ${reviewCount('aprovada')}`], ['reprovada', 'Recusadas']] as const).map(([k, label]) => <button key={k} type="button" onClick={() => setReview(k)} className={`rounded-full border px-3 py-1.5 ${review === k ? 'border-primary bg-primary/15 text-primary' : 'muted hover:text-foreground'}`}>{label}</button>)}</div>
       <select aria-label="Ordenar ofertas" value={sort} onChange={e => setSort(e.target.value as typeof sort)} className="rounded-lg border bg-card px-3 py-1.5 text-sm"><option value="recent">Mais recentes</option><option value="reach">Mais alcance</option><option value="perDay">Mais alcance diário</option><option value="ads">Mais anúncios ativos</option><option value="spend">Maior gasto estimado</option></select>{ungrouped > 0 && <Button variant="outline" onClick={() => setLegacy(true)}>Anúncios não agrupados · {ungrouped}</Button>}</div>
     <div className="section-heading flex flex-wrap items-center justify-between gap-2"><span className="muted text-xs">{shown.length} ofertas pesquisadas</span><div className="flex gap-1.5 text-xs">{([["todas", `Todas · ${offers.length}`], ["escalada", `Válidas · ${count("escalada")}`], ["teste", `Em teste · ${count("teste")}`]] as const).map(([k, label]) => <button key={k} type="button" onClick={() => setScale(k)} className={`rounded-full border px-3 py-1 ${scale === k ? "border-primary bg-primary/15 text-primary" : "muted hover:text-foreground"}`}>{label}</button>)}</div></div>
