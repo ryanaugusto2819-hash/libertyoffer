@@ -42,7 +42,7 @@ function SpyStatusControl({offer}:{offer:NonNullable<ReturnType<typeof useOperat
 }
 const REVIEW: Record<string, [string, string]> = {
   pendente: ['Pendente', 'bg-sky-500/15 text-sky-400 border-sky-500/30'],
-  aprovada: ['Monitorando', 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'],
+  aprovada: ['Monitorando', 'bg-primary text-primary-foreground border-primary'],
   reprovada: ['Recusada', 'bg-red-500/15 text-red-400 border-red-500/30'],
 };
 /** Status da oferta SPY: Pendente → Monitorando (aprovada). Recusar APAGA a oferta do sistema. */
