@@ -1,4 +1,5 @@
 // Central de SPY: colar link de anúncio achado na mão e aprovar ofertas capturadas pelo spy automático.
+import { SpyKeywordButton } from './spy-niches';
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
@@ -116,6 +117,7 @@ export function SpyQueueActions({ canWrite, isAdmin }: { canWrite: boolean; isAd
   const q = useSpyQueue(); const pending = (q.data?.jobs ?? []).filter(j => j.status === 'aguardando' || j.status === 'processando').length;
   return <>
     {canWrite && <Button variant="outline" onClick={() => setLink(true)}><Link2 />Adicionar por link</Button>}
+    {canWrite && <SpyKeywordButton />}
     <Button variant={pending ? 'secondary' : 'ghost'} onClick={() => setQueue(true)}><Inbox />Fila{pending > 0 && ` (${pending})`}</Button>
     <SpyLinkForm open={link} setOpen={setLink} />
     <SpyQueuePanel open={queue} setOpen={setQueue} isAdmin={isAdmin} />

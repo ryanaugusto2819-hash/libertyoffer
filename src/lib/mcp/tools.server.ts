@@ -465,6 +465,36 @@ export const tools: Tool[] = [
       gerar_palavras: n.keywords_status === 'pendente',
       buscar: n.keywords.length > 0 && ((n.search_requested_at && (!n.last_search_at || n.search_requested_at > n.last_search_at)) || (n.auto_search && (!n.last_search_at || new Date(n.last_search_at).getTime() < day))) })) };
   }),
+  T('transcrever_exemplo_nicho_spy', 'Transcrever vídeo de exemplo do nicho', 'write', 'Transcreve um vídeo escolhido para gerar as palavras-chave do nicho: anúncio de oferta SPY (tipo spy, id = library_ad_id) ou vídeo das minhas ofertas (tipo minha, id = file_id). Guarda a transcrição.', { tipo: z.enum(['spy', 'minha']), id: z.string().min(1).max(80) }, async (a, ctx) => {
+    const apiKey = process.env['OPENAI_API_KEY']?.replace(/\s+/g, '');
+    if (!apiKey) throw new ToolError('A chave de IA não está configurada.');
+    const { transcribe } = await import('../ai/transcribe.server');
+    const run = async (blob: Blob, name: string) => {
+      if (blob.size > 20 * 1024 * 1024) return '';
+      const r = await transcribe({ baseURL: 'https://api.openai.com', apiKey, model: 'gpt-transcribe', maxFileBytes: 20 * 1024 * 1024, audioOnly: false }, new File([blob], name, { type: 'video/mp4' }), { buffered: true });
+      const body = await r.json().catch(() => null) as { text?: string; error?: { message?: string } } | null;
+      if (!r.ok) throw new ToolError(body?.error?.message || `Transcrição falhou (${r.status}).`);
+      return (body?.text ?? '').trim();
+    };
+    if (a.tipo === 'spy') {
+      const ad = await one(ctx.db.from('spy_library_ads').select('id,video_url,transcript,body_text').eq('library_ad_id', a.id), 'Anúncio');
+      if (ad.transcript || !ad.video_url) return { texto: ad.body_text, transcricao: ad.transcript };
+      const v = await fetch(ad.video_url);
+      if (!v.ok) throw new ToolError('O link do vídeo venceu; ele é renovado na atualização diária da Biblioteca.');
+      const text = await run(await v.blob(), `${a.id}.mp4`);
+      await get(ctx.db.from('spy_library_ads').update({ transcript: text }).eq('id', ad.id).select('id'));
+      return { texto: ad.body_text, transcricao: text };
+    }
+    const admin = await ctx.admin();
+    const cached = await admin.from('spy_transcriptions').select('status,text').eq('file_id', a.id).maybeSingle();
+    if (cached.data?.status === 'completed') return { texto: '', transcricao: cached.data.text };
+    const f = await one(ctx.db.from('files').select('id,path,name').eq('id', a.id), 'Arquivo');
+    const dl = await admin.storage.from('dr-files').download(f.path);
+    if (dl.error || !dl.data) throw new ToolError('Não consegui ler o vídeo.');
+    const text = await run(dl.data, f.name || 'video.mp4');
+    await admin.from('spy_transcriptions').upsert({ file_id: a.id, status: 'completed', text, updated_at: new Date().toISOString() });
+    return { texto: '', transcricao: text };
+  }),
   T('salvar_palavras_nicho_spy', 'Salvar palavras-chave do nicho', 'write', 'Grava as palavras-chave geradas pela IA para um nicho.', { id: id('do nicho'), palavras: z.array(z.string().min(2).max(80)).max(60), status: z.enum(['pronto', 'erro']), nota: z.string().max(2000).default('') }, async (a, { db }) =>
     ({ nicho: await get(db.from('spy_niches').update({ keywords: a.palavras, keywords_status: a.status, keywords_note: a.nota, updated_at: new Date().toISOString() }).eq('id', a.id).select('id,keywords').single()) })),
   T('registrar_busca_nicho_spy', 'Registrar busca do nicho', 'write', 'Registra o resultado de uma busca de ofertas na Biblioteca por um nicho (log por palavra-chave).', { id: id('do nicho'), novas_ofertas: z.int().min(0), log: z.array(z.object({ palavra: z.string().max(80), paginas: z.int().min(0), novas: z.int().min(0), nota: z.string().max(500).default('') })).max(80) }, async (a, { db }) => {
