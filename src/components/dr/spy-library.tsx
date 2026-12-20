@@ -212,7 +212,6 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
   const perDayActive = activeAds.reduce((n, a) => n + (dailyReach(a) ?? 0), 0);
   const ages = activeAds.map(a => daysRunning(a)).filter((d): d is number => d !== null);
   const oldest = ages.length ? Math.max(...ages) : null;
-  const new7 = ages.filter(d => d <= 7).length;
   const updated = ads.map(a => a.last_seen_at).filter(Boolean).sort().at(-1);
 
   // Lançamento de criativos: anúncios ativos por semana de início (últimas 8 semanas)
@@ -255,7 +254,6 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
       <Kpi icon={Wallet} label="Gasto estimado dos ativos" value={reachActive ? brl(spendFromReach(reachActive)) : '—'} sub={perDayActive ? `≈ ${brl(spendFromReach(perDayActive))}/dia · CPM ref. R$ ${CPM_REFERENCIA}` : `CPM de referência R$ ${CPM_REFERENCIA}`} />
       <Kpi icon={CalendarClock} label="Oferta ativa há" value={oldest !== null ? `${oldest}d` : '—'} sub="pelo anúncio ativo mais antigo" />
       <Kpi icon={Play} label="Anúncios ativos" value={String(activeAds.length)} sub={`${pages.length} página${pages.length === 1 ? '' : 's'} · ${ads.length} encontrados`} />
-      <Kpi icon={MessageCircle} label="Criativos novos (7 dias)" value={String(new7)} sub={new7 ? 'está testando/escalando' : 'sem criativos novos'} />
     </div>
 
     <div className="grid gap-3 lg:grid-cols-3">
