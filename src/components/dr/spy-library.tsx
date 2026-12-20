@@ -9,7 +9,6 @@ import { getSpyLibrary, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-li
 import { Button } from '@/components/ui/button';
 import { Empty, errorMessage } from './common';
 
-const PLATFORM: Record<string, string> = { FACEBOOK: 'Facebook', INSTAGRAM: 'Instagram', MESSENGER: 'Messenger', AUDIENCE_NETWORK: 'Audience Network', THREADS: 'Threads', WHATSAPP: 'WhatsApp' };
 
 export function daysRunning(ad: Pick<SpyLibraryAd, 'started_on' | 'ended_on'>): number | null {
   if (!ad.started_on) return null;
@@ -120,10 +119,9 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
           </div>
         </div>
       </div>
-      {/* Status e onde roda */}
+      {/* Status */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${ad.active ? 'bg-emerald-500/15 text-emerald-500' : 'bg-muted muted'}`}><span className={`h-1.5 w-1.5 rounded-full ${ad.active ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />{ad.active ? 'Ativo' : 'Parou'}</span>
-        {ad.platforms.map(p => <span key={p} className="rounded-full bg-muted px-2 py-0.5">{PLATFORM[p] ?? p}</span>)}
         {ad.variations && ad.variations > 1 ? <span className="rounded-full bg-muted px-2 py-0.5">{ad.variations} variações</span> : null}
       </div>
       <p className="muted text-xs -mt-1">Início {ad.started_on ? fmtDay(ad.started_on) : '—'}{ad.ended_on ? ` · fim ${fmtDay(ad.ended_on)}` : ''}{ad.reach !== null && ad.impressions_text ? ` · ${ad.impressions_text} impressões` : ''}</p>
