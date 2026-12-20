@@ -890,6 +890,7 @@ export type Database = {
           spy_offer_id: string | null
           status: string
           url: string
+          whatsapp_phone: string
         }
         Insert: {
           attempts?: number
@@ -904,6 +905,7 @@ export type Database = {
           spy_offer_id?: string | null
           status?: string
           url: string
+          whatsapp_phone?: string
         }
         Update: {
           attempts?: number
@@ -918,6 +920,7 @@ export type Database = {
           spy_offer_id?: string | null
           status?: string
           url?: string
+          whatsapp_phone?: string
         }
         Relationships: []
       }
