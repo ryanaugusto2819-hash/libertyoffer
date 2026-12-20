@@ -143,43 +143,151 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
   </article>;
 }
 
+function Kpi({ icon: Icon, label, value, sub, hero = false }: { icon: typeof Users; label: string; value: string; sub: string; hero?: boolean }) {
+  return <div className={`relative overflow-hidden rounded-2xl border p-4 ${hero ? 'bg-gradient-to-br from-primary/20 via-primary/5 to-transparent border-primary/30' : 'bg-card'}`}>
+    <div className="flex items-center justify-between"><p className="muted text-xs font-medium">{label}</p><span className={`grid h-7 w-7 place-items-center rounded-lg ${hero ? 'bg-primary/20 text-primary' : 'bg-muted muted'}`}><Icon size={14} /></span></div>
+    <p className="mt-2 text-[28px] font-bold leading-none tracking-tight tabular-nums">{value}</p>
+    <p className="muted mt-1.5 text-xs">{sub}</p>
+  </div>;
+}
+
+function Card({ title, hint, children, className = '' }: { title: string; hint?: string | undefined; children: React.ReactNode; className?: string }) {
+  return <section className={`rounded-2xl border bg-card p-4 grid gap-3 content-start ${className}`}>
+    <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-semibold">{title}</h3>{hint && <span className="muted text-[11px]">{hint}</span>}</div>
+    {children}
+  </section>;
+}
+
+// Barras verticais simples (uma série, uma cor); o valor aparece ao passar o mouse.
+function Bars({ data }: { data: { label: string; value: number; tip: string }[] }) {
+  const max = Math.max(1, ...data.map(d => d.value));
+  return <div className="grid gap-1">
+    <div className="flex h-28 items-end gap-1.5">{data.map(d => <div key={d.label} title={d.tip} className="group relative flex h-full flex-1 items-end">
+      <div className="w-full rounded-t-[4px] bg-primary/80 group-hover:bg-primary transition-colors" style={{ height: `${Math.max(d.value ? 6 : 2, (d.value / max) * 100)}%`, opacity: d.value ? 1 : 0.25 }} />
+      <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 rounded bg-foreground px-1.5 py-0.5 text-[10px] text-background opacity-0 group-hover:opacity-100 whitespace-nowrap">{d.tip}</span>
+    </div>)}</div>
+    <div className="flex gap-1.5">{data.map(d => <span key={d.label} className="muted flex-1 text-center text-[10px]">{d.label}</span>)}</div>
+  </div>;
+}
+
+function Spark({ values, labels }: { values: number[]; labels: string[] }) {
+  if (values.length < 2) return <p className="muted text-xs">O gráfico aparece a partir do 2º dia de atualização.</p>;
+  const W = 300, H = 70, max = Math.max(...values), min = Math.min(...values), span = Math.max(1, max - min);
+  const pts: [number, number][] = values.map((v, i) => [(i / (values.length - 1)) * W, H - 6 - ((v - min) / span) * (H - 12)]);
+  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  return <svg viewBox={`0 0 ${W} ${H}`} className="h-20 w-full text-primary" preserveAspectRatio="none">
+    <path d={`${line} L${W},${H} L0,${H} Z`} fill="currentColor" opacity="0.12" />
+    <path d={line} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3" fill="currentColor"><title>{`${labels[i]}: ${values[i]} anúncios ativos`}</title></circle>)}
+  </svg>;
+}
+
+type SortKey = 'perDay' | 'reach' | 'oldest' | 'newest';
+const SORTS: Record<SortKey, string> = { perDay: 'Maior média por dia', reach: 'Maior alcance', oldest: 'Rodando há mais tempo', newest: 'Mais novos' };
+
 export function SpyLibraryPanel({ offerId }: { offerId: string }) {
   const get = useServerFn(getSpyLibrary);
   const q = useQuery({ queryKey: ['spy-library', offerId], queryFn: () => get({ data: { id: offerId } }) });
   const [onlyActive, setOnlyActive] = useState(true);
-  if (q.isPending) return <Empty title="Carregando Biblioteca…" />;
+  const [sort, setSort] = useState<SortKey>('perDay');
+  if (q.isPending) return <Empty title="Carregando dashboard…" />;
   if (q.isError) return <Empty title="Não foi possível carregar a Biblioteca" description={q.error.message} />;
   const { pages, ads, daily } = q.data;
-  if (!pages.length && !ads.length) return <Empty title="Biblioteca ainda não encontrada" description="Quando a página do anunciante for achada, os anúncios aparecem aqui e são atualizados 1x por dia." />;
-  // Origem primeiro, depois os de maior alcance e os que rodam há mais tempo.
-  const sorted = [...ads].filter(a => !onlyActive || a.active).sort((a, b) => Number(b.is_origin) - Number(a.is_origin) || (b.reach ?? -1) - (a.reach ?? -1) || (daysRunning(b) ?? -1) - (daysRunning(a) ?? -1));
-  const active = ads.filter(a => a.active).length;
+  if (!pages.length && !ads.length) return <Empty title="Biblioteca ainda não encontrada" description="Quando a página do anunciante for achada, o dashboard e os anúncios aparecem aqui e são atualizados 1x por dia." />;
+
+  const activeAds = ads.filter(a => a.active);
+  const reachActive = activeAds.reduce((n, a) => n + (a.reach ?? 0), 0);
+  const perDayActive = activeAds.reduce((n, a) => n + (dailyReach(a) ?? 0), 0);
+  const ages = activeAds.map(a => daysRunning(a)).filter((d): d is number => d !== null);
+  const oldest = ages.length ? Math.max(...ages) : null;
+  const new7 = ages.filter(d => d <= 7).length;
   const updated = ads.map(a => a.last_seen_at).filter(Boolean).sort().at(-1);
-  const reachActive = ads.filter(a => a.active && a.reach !== null).reduce((n, a) => n + (a.reach ?? 0), 0);
-  const oldestDays = ads.filter(a => a.active).map(a => daysRunning(a)).filter((d): d is number => d !== null);
-  const oldest = oldestDays.length ? Math.max(...oldestDays) : null;
-  const perDayActive = ads.filter(a => a.active).reduce((n, a) => n + (dailyReach(a) ?? 0), 0);
-  return <div className="grid gap-4">
-    <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
-        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Alcance dos ativos</p><p className="text-3xl font-bold">{reachActive > 0 ? num(reachActive) : '—'}</p><p className="muted text-xs">pessoas</p></div>
-        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Média por dia</p><p className="text-3xl font-bold">{perDayActive > 0 ? num(perDayActive) : '—'}</p><p className="muted text-xs">pessoas/dia (ativos)</p></div>
-        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Mais antigo ativo</p><p className="text-3xl font-bold">{oldest ?? '—'}</p><p className="muted text-xs">{oldest === 1 ? 'dia rodando' : 'dias rodando'}</p></div>
-        <div className="rounded-md bg-muted/60 p-3"><p className="muted text-xs uppercase tracking-wide">Anúncios ativos</p><p className="text-3xl font-bold">{active}</p><p className="muted text-xs">de {ads.length} encontrados</p></div>
+
+  // Lançamento de criativos: anúncios ativos por semana de início (últimas 8 semanas)
+  const weeks = Array.from({ length: 8 }, (_, i) => 7 - i);
+  const launches = weeks.map(w => {
+    const n = ages.filter(d => Math.floor(d / 7) === w).length;
+    const label = w === 0 ? 'esta' : `-${w}s`;
+    return { label, value: n, tip: `${n} anúncio${n === 1 ? '' : 's'} ${w === 0 ? 'nesta semana' : `há ${w} semana${w === 1 ? '' : 's'}`}` };
+  });
+
+  // Público somado dos anúncios ativos
+  const ageSum: Record<string, number> = {}; const genders: Record<string, number> = {}; const regions: Record<string, number> = {};
+  let minAge = 99, maxAge = 0;
+  for (const a of activeAds) {
+    const d = a.demographics ?? {};
+    for (const f of d.alcance_por_idade ?? []) ageSum[f.faixa] = (ageSum[f.faixa] ?? 0) + (f.homens ?? 0) + (f.mulheres ?? 0) + (f.outros ?? 0);
+    if (d.genero) genders[d.genero] = (genders[d.genero] ?? 0) + (a.reach ?? 1);
+    if (d.idade_min) { minAge = Math.min(minAge, d.idade_min); maxAge = Math.max(maxAge, d.idade_max ?? 65); }
+    for (const l of (d.locais ?? []).filter(l => !l.excluido)) regions[l.nome] = (regions[l.nome] ?? 0) + 1;
+  }
+  const ageBars = Object.entries(ageSum).sort(([x], [y]) => x.localeCompare(y)).map(([label, value]) => ({ label, value, tip: `${label}: ${num(value)} pessoas` }));
+  const topGender = Object.entries(genders).sort((x, y) => y[1] - x[1])[0]?.[0];
+  const topRegions = Object.entries(regions).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([n]) => n);
+
+  const top = [...activeAds].filter(a => dailyReach(a) !== null).sort((a, b) => (dailyReach(b) ?? 0) - (dailyReach(a) ?? 0)).slice(0, 3);
+  const dailyAsc = [...daily].reverse();
+
+  const sorters: Record<SortKey, (a: SpyLibraryAd, b: SpyLibraryAd) => number> = {
+    perDay: (a, b) => (dailyReach(b) ?? -1) - (dailyReach(a) ?? -1),
+    reach: (a, b) => (b.reach ?? -1) - (a.reach ?? -1),
+    oldest: (a, b) => (daysRunning(b) ?? -1) - (daysRunning(a) ?? -1),
+    newest: (a, b) => (daysRunning(a) ?? 1e9) - (daysRunning(b) ?? 1e9),
+  };
+  const list = [...ads].filter(a => !onlyActive || a.active).sort((a, b) => Number(b.is_origin) - Number(a.is_origin) || sorters[sort](a, b));
+
+  return <div className="grid gap-5">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <Kpi hero icon={Users} label="Alcance dos anúncios ativos" value={reachActive ? num(reachActive) : '—'} sub="pessoas alcançadas" />
+      <Kpi hero icon={TrendingUp} label="Média de alcance por dia" value={perDayActive ? num(perDayActive) : '—'} sub="pessoas/dia somando os ativos" />
+      <Kpi icon={CalendarClock} label="Oferta ativa há" value={oldest !== null ? `${oldest}d` : '—'} sub="pelo anúncio ativo mais antigo" />
+      <Kpi icon={Play} label="Anúncios ativos" value={String(activeAds.length)} sub={`${pages.length} página${pages.length === 1 ? '' : 's'} · ${ads.length} encontrados`} />
+      <Kpi icon={MessageCircle} label="Criativos novos (7 dias)" value={String(new7)} sub={new7 ? 'está testando/escalando' : 'sem criativos novos'} />
+    </div>
+
+    <div className="grid gap-3 lg:grid-cols-3">
+      <Card title="Lançamento de criativos" hint="anúncios ativos por semana de início"><Bars data={launches} /></Card>
+      <Card title="Público" hint={updated ? `atualizado ${new Date(updated).toLocaleDateString('pt-BR')}` : undefined}>
+        <div className="flex flex-wrap gap-1.5 text-xs">
+          {topGender && <span className="rounded-full bg-primary/15 text-primary px-2.5 py-1">{topGender}</span>}
+          {maxAge > 0 && <span className="rounded-full bg-muted px-2.5 py-1">{minAge}–{maxAge} anos</span>}
+          {topRegions.map(r => <span key={r} className="rounded-full bg-muted px-2.5 py-1">{r}</span>)}
+        </div>
+        {ageBars.length ? <Bars data={ageBars} /> : <p className="muted text-xs">Alcance por idade aparece depois da atualização diária.</p>}
+      </Card>
+      <Card title="Criativos que mais escalam" hint="média de alcance por dia">
+        {!top.length ? <p className="muted text-xs">Sem dados de alcance ainda.</p> : <ul className="grid gap-2">{top.map((a, i) => <li key={a.id} className="flex items-center gap-3">
+          <span className="muted w-4 text-xs">{i + 1}</span>
+          {a.cover_url ? <img src={a.cover_url} alt="" referrerPolicy="no-referrer" className="h-12 w-9 rounded-md object-cover bg-muted" /> : <span className="h-12 w-9 rounded-md bg-muted" />}
+          <div className="min-w-0 flex-1"><p className="text-sm font-semibold tabular-nums">{num(dailyReach(a) ?? 0)}<span className="muted text-xs font-normal">/dia</span></p>
+            <p className="muted text-xs">{num(a.reach ?? 0)} pessoas · {daysRunning(a) ?? '—'} dias{a.is_origin ? ' · origem' : ''}</p></div>
+        </li>)}</ul>}
+      </Card>
+    </div>
+
+    <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
+      <Card title="Anúncios ativos por dia" hint={dailyAsc.length ? `${dailyAsc.length} dia${dailyAsc.length === 1 ? '' : 's'} de histórico` : undefined}>
+        <Spark values={dailyAsc.map(d => d.active_ads)} labels={dailyAsc.map(d => fmtDay(d.day))} />
+      </Card>
+      <Card title="Páginas do anunciante">
+        <ul className="grid gap-2">{pages.map(p => <li key={p.page_id} className="flex items-center justify-between gap-2 text-sm">
+          <span className="min-w-0 truncate font-medium">{p.page_name || p.page_id}</span>
+          <a href={p.library_url || `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${p.page_id}`} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs hover:bg-muted/70">{p.active_ads ?? '—'} ativos<ExternalLink size={11} /></a>
+        </li>)}</ul>
+      </Card>
+    </div>
+
+    <section className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Criativos <span className="muted text-sm font-normal">({list.length})</span></h2>
+        <div className="flex items-center gap-2 text-sm">
+          <select value={sort} onChange={e => setSort(e.target.value as SortKey)} className="rounded-lg border bg-card px-2.5 py-1.5 text-sm">{(Object.keys(SORTS) as SortKey[]).map(k => <option key={k} value={k}>{SORTS[k]}</option>)}</select>
+          <label className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5"><input type="checkbox" checked={onlyActive} onChange={e => setOnlyActive(e.target.checked)} />Só ativos</label>
+        </div>
       </div>
-    <section className="settings-section">
-      <h2>Páginas na Biblioteca</h2>
-      <ul className="grid gap-1 text-sm">{pages.map(p => <li key={p.page_id} className="flex flex-wrap items-center gap-2">
-        <strong>{p.page_name || p.page_id}</strong><span className="muted">{p.active_ads ?? '—'} anúncios ativos{p.currency ? ` · ${p.currency}` : ''}</span>
-        <a href={p.library_url || `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&view_all_page_id=${p.page_id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">abrir<ExternalLink size={12} /></a>
-      </li>)}</ul>
-      {daily.length > 0 && <><h3>Anúncios ativos por dia</h3><div className="flex flex-wrap gap-2 text-xs">{daily.slice(0, 14).map(d => <span key={d.day} className="rounded border px-2 py-1"><span className="muted">{fmtDay(d.day)}</span> <strong>{d.active_ads}</strong></span>)}</div></>}
-      <p className="muted text-xs">{updated ? `Atualizado em ${new Date(updated).toLocaleString('pt-BR')}` : 'Detalhes dos anúncios ainda não puxados.'} Capas e vídeos tocam direto da Meta; o link é renovado na atualização diária.</p>
-    </section>
-    <section className="grid gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Anúncios ({active} ativos de {ads.length})</h2>
-        <label className="text-sm inline-flex items-center gap-2"><input type="checkbox" checked={onlyActive} onChange={e => setOnlyActive(e.target.checked)} />Só ativos</label></div>
-      {!sorted.length ? <p className="muted text-sm">Nenhum anúncio {onlyActive ? 'ativo ' : ''}encontrado.</p>
-        : <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">{sorted.map(a => <AdCard key={a.id} ad={a} />)}</div>}
+      {!list.length ? <p className="muted text-sm">Nenhum anúncio {onlyActive ? 'ativo ' : ''}encontrado.</p>
+        : <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(230px,1fr))]">{list.map(a => <AdCard key={a.id} ad={a} />)}</div>}
+      <p className="muted text-xs">Capas e vídeos tocam direto da Meta; os links são renovados na atualização diária.</p>
     </section>
   </div>;
 }
