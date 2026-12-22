@@ -39,8 +39,8 @@ function DownloadButton({ fileId, label }: { fileId: string; label: string }) {
   return <button type="button" title={`Baixar ${label}`} disabled={busy} onClick={async () => {
     setBusy(true);
     try { window.location.href = await get({ data: { file_id: fileId, download: true } }); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
-  }} className="grid size-8 shrink-0 place-items-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50">
-    {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />}
+  }} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-3 text-xs font-medium text-zinc-200 transition hover:bg-white/10 hover:text-white disabled:opacity-50">
+    {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}Baixar
   </button>;
 }
 
@@ -95,17 +95,26 @@ function AudioMessage({ m, offerId, mine }: { m: SpyFunnelStep; offerId: string;
 function MediaMessage({ m }: { m: SpyFunnelStep }) {
   const [Icon, label] = KIND[m.kind] ?? [FileText, 'Arquivo'];
   const visual = m.kind === 'imagem' || m.kind === 'video';
-  const url = useFileUrl(m.file_id, visual);
-  return <div className="grid gap-2">
-    {visual && url.data ? (m.kind === 'imagem'
+  const url = useFileUrl(m.file_id, true);
+  const isFile = visual || m.kind === 'documento';
+  if (visual && url.data) return <div className="grid gap-2">
+    {m.kind === 'imagem'
       ? <a href={url.data} target="_blank" rel="noreferrer"><img src={url.data} alt="" className="max-h-80 w-full rounded-lg object-cover" /></a>
-      : <video src={url.data} controls preload="metadata" className="max-h-80 w-full rounded-lg bg-black" />)
-      : <div className="flex min-w-[220px] items-center gap-3 rounded-lg border border-white/5 bg-black/25 px-3 py-2.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/5 text-zinc-300"><Icon className="size-4" /></span>
-        <div className="min-w-0 flex-1"><p className="text-xs font-medium text-zinc-200">{label}</p>{m.notes && <p className="truncate text-[11px] text-zinc-400">{m.notes}</p>}</div>
-        {m.file_id && <DownloadButton fileId={m.file_id} label={label.toLowerCase()} />}
-      </div>}
-    {visual && url.data && m.file_id && <div className="-mt-1 flex justify-end"><DownloadButton fileId={m.file_id} label={label.toLowerCase()} /></div>}
+      : <video src={url.data} controls playsInline preload="metadata" className="max-h-80 w-full rounded-lg bg-black" />}
+    <div className="flex justify-end"><DownloadButton fileId={m.file_id!} label={label.toLowerCase()} /></div>
+  </div>;
+  return <div className="flex min-w-[220px] flex-wrap items-center gap-3 rounded-lg border border-white/5 bg-black/25 px-3 py-2.5">
+    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/5 text-zinc-300">{m.file_id && url.isFetching ? <LoaderCircle className="size-4 animate-spin" /> : <Icon className="size-4" />}</span>
+    <div className="min-w-0 flex-1">
+      <p className="text-xs font-medium text-zinc-200">{label}</p>
+      {m.notes && <p className="truncate text-[11px] text-zinc-400" title={m.notes}>{m.notes}</p>}
+      {isFile && !m.file_id && <p className="text-[11px] text-amber-400">Arquivo ainda não baixado do WhatsApp</p>}
+      {url.isError && <p className="text-[11px] text-red-400">Não consegui abrir o arquivo</p>}
+    </div>
+    {m.file_id && <div className="flex gap-2">
+      {url.data && <a href={url.data} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-full border border-white/10 px-3 text-xs font-medium text-zinc-200 transition hover:bg-white/10 hover:text-white">Abrir</a>}
+      <DownloadButton fileId={m.file_id} label={label.toLowerCase()} />
+    </div>}
   </div>;
 }
 

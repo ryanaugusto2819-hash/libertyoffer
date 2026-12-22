@@ -404,6 +404,25 @@ export const tools: Tool[] = [
     if (bytes.length > 15 * 1024 * 1024) throw new ToolError('Arquivo maior que 15 MB.');
     return storeFile(ctx, { spy_offer_id: a.spy_offer_id, spy_section: a.secao, purpose: 'reference' }, a.nome, bytes);
   }),
+  T('listar_midias_funil_spy', 'Mídias que faltam no funil', 'read', 'Ofertas SPY cujo funil tem áudio, imagem, vídeo ou documento do vendedor sem o arquivo guardado. Traz todas as mídias de cada conversa, em ordem, para conferir quais faltam.', { limite: z.int().min(1).max(50).default(20) }, async (a, { db }) => {
+    const kinds = ['audio', 'imagem', 'video', 'documento'];
+    const missing = await get(db.from('spy_flow_steps').select('spy_offer_id').eq('sender', 'anunciante').in('kind', kinds).is('file_id', null).limit(1000)) as any[];
+    const ids = [...new Set(missing.map(m => m.spy_offer_id))];
+    if (!ids.length) return { ofertas: [] };
+    const offers = await get(db.from('spy_offers').select('id,name,whatsapp_phone').in('id', ids).eq('archived', false).neq('whatsapp_phone', '').limit(a.limite)) as any[];
+    if (!offers.length) return { ofertas: [] };
+    const steps = await get(db.from('spy_flow_steps').select('id,spy_offer_id,position,kind,content,notes,sent_at,file_id').in('spy_offer_id', offers.map(o => o.id)).eq('sender', 'anunciante').in('kind', kinds).order('position').limit(1000)) as any[];
+    return { ofertas: offers.map(o => ({ ...o, midias: steps.filter(s => s.spy_offer_id === o.id).map(({ spy_offer_id, ...s }) => s) })) };
+  }),
+  T('anexar_midia_funil_spy', 'Ligar arquivo a uma mensagem do funil', 'write', 'Liga um arquivo já guardado (da mesma oferta) a uma mensagem do funil, sem regravar a conversa.', { mensagem_id: id('da mensagem do funil'), file_id: id('do arquivo') }, async (a, { db }) => {
+    const step = await one(db.from('spy_flow_steps').select('id,spy_offer_id,file_id').eq('id', a.mensagem_id), 'Mensagem');
+    const file = await one(db.from('files').select('id,spy_offer_id').eq('id', a.file_id), 'Arquivo');
+    if (file.spy_offer_id !== step.spy_offer_id) throw new ToolError('O arquivo é de outra oferta.');
+    // Trocou o arquivo: a transcrição antiga era de outro áudio.
+    const changed = step.file_id && step.file_id !== file.id;
+    await get(db.from('spy_flow_steps').update({ file_id: file.id, ...(changed ? { transcript: '' } : {}) }).eq('id', step.id).select('id').single());
+    return { ok: true };
+  }),
   T('registrar_funil_spy', 'Registrar funil do WhatsApp', 'write', 'Grava a conversa completa do funil (substitui a anterior), o resumo, o preço e quando voltar na conversa.', {
     spy_offer_id: id('da oferta SPY'),
     mensagens: z.array(z.object({
