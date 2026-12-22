@@ -9,6 +9,7 @@ import { localDay, mainCurrency, metricValue, percentMetrics, periodRange, perio
 import { useIsAdmin, useWorkspace } from './workspace';
 import { useOperations } from './operations-data';
 import { Empty, formatDate } from './common';
+import { RefreshMetrics } from './refresh-metrics';
 
 export const cards = [
   { key: 'spend', name: 'Gastos', label: 'Investido em anúncios', icon: DollarSign, tone: 'orange' },
@@ -101,6 +102,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
         <Input aria-label="Data final" className="w-36" type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
       </>}
       <select aria-label="Moeda" value={currency} onChange={(e) => setChosen({ offer, currency: e.target.value })}>{currencies.map((c) => <option key={c}>{c}</option>)}</select>
+      <div className="ml-auto"><RefreshMetrics /></div>
     </div>
 
     {q.isError ? <Empty title="Não foi possível carregar os resultados" description={q.error.message} /> : <>
