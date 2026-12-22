@@ -16,7 +16,7 @@ import { useOperations } from './operations-data';
 import { Empty, Field, Modal, errorMessage } from './common';
 import { uploadFile } from './uploads';
 import { RefreshMetrics } from './refresh-metrics';
-import { cards, FinancialResults, formatMetric, PeriodFilter, type FinanceRow } from './results';
+import { FinancialResults, formatMetric, PeriodFilter, type FinanceRow } from './results';
 
 type Data = NonNullable<ReturnType<typeof useOperations>['data']>;
 type OfferAd = Data['offerAds'][number];
@@ -54,7 +54,12 @@ export function FileImage({ id, alt, className }: { id: string; alt: string; cla
 
 const tones: Record<string, string> = { Validado: 'success', Testando: 'warning', Ativo: 'orange', Pausado: 'neutral' };
 const plural: Record<string, string> = { Validado: 'Validados', Testando: 'Testando', Ativo: 'Ativos', Pausado: 'Pausados' };
-const shown: MetricKey[] = ['spend', 'orders', 'cpa', 'roi', 'cpl', 'conversion', 'cpm', 'hook', 'body'];
+const shown: { key: MetricKey; name: string; hint?: string }[] = [
+  { key: 'spend', name: 'Gastos' }, { key: 'revenue', name: 'Faturamento', hint: 'Todas as vendas do anúncio no período' }, { key: 'profit', name: 'Lucro', hint: 'Faturamento − gasto em anúncios e custos lançados. Vendas de campanhas sem gasto importado ficam fora.' },
+  { key: 'orders', name: 'Vendas' }, { key: 'ticket', name: 'Ticket médio', hint: 'Faturamento ÷ vendas' }, { key: 'cpa', name: 'CPA' },
+  { key: 'roi', name: 'ROI' }, { key: 'cpl', name: 'CPL' }, { key: 'conversion', name: 'Conversão' },
+  { key: 'cpm', name: 'CPM' }, { key: 'hook', name: 'Hook Rate' }, { key: 'body', name: 'Body Rate' },
+];
 
 export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (adId: string) => void }) {
   const q = useOperations('finance');
@@ -107,7 +112,7 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
             if (fromMeta || !admin || !a.ad) return on ? <span key={s} className={`status status-${tones[s]}`} title={fromMeta ? 'Vem da Meta' : undefined}><span />{s}</span> : null;
             return <button type="button" key={s} aria-pressed={on} disabled={saving === a.id} className={on ? `status status-${tones[s]}` : 'status stage-off'} onClick={() => void change(a.ad!.id, toggleStage(a.ad!.stages, s))}><span />{s}</button>;
           })}</div>
-          <dl className="ad-metrics">{shown.map((k) => <div key={k}><dt>{k === 'conversion' ? 'Conversão' : cards.find((c) => c.key === k)!.name}</dt><dd>{formatMetric(k, metricValue(a.rows, currency, k), currency)}</dd></div>)}</dl>
+          <dl className="ad-metrics">{shown.map((m) => <div key={m.key} title={m.hint}><dt>{m.name}</dt><dd>{formatMetric(m.key, metricValue(a.rows, currency, m.key), currency)}</dd></div>)}</dl>
           <Button size="sm" variant="outline" onClick={() => onHistory(a.id)}><History />Ver histórico</Button>
         </div>
       </article>;

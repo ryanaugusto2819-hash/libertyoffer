@@ -37,6 +37,13 @@ describe('Resultados do dashboard', () => {
     expect(metricValue([{ ...row, ad_spend: 800 }], 'MXN', 'roi')).toBe(0.5);
     expect(metricValue([{ ...row, ad_spend: 0 }], 'MXN', 'roi')).toBeNull();
   });
+  it('lucro e ticket médio ficam vazios quando falta o dado', () => {
+    expect(metricValue([row], 'MXN', 'profit')).toBe(row.revenue - row.ad_spend);
+    expect(metricValue([row], 'MXN', 'ticket')).toBe(row.revenue / row.orders);
+    expect(metricValue([{ ...row, ad_spend: 0 }], 'MXN', 'profit')).toBeNull();
+    expect(metricValue([{ ...row, orders: 0 }], 'MXN', 'ticket')).toBeNull();
+    expect(metricValue([row, { ...row, ad_spend: 0, covered: false }], 'MXN', 'profit')).toBe(row.revenue - row.ad_spend);
+  });
   it('custos ignoram vendas de anúncios sem gasto importado', () => {
     const base = { ...row, ad_spend: 0, revenue: 0, orders: 0, leads: 0 };
     const rows = markCovered([{ ...base, currency: 'BRL', ad_spend: 100, impressions: 2000, video_3s: 1000, video_p75: 250, source: 'meta', external_id: 'a', conversion_currency: 'MXN', conversion_rate: 4 },

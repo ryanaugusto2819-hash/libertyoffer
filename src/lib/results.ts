@@ -47,12 +47,12 @@ export function mainCurrency(rows: { currency: string; conversion_currency?: str
   return rows.length ? (count(best) ? best : 'BRL') : (currencies as readonly string[]).includes(fallback) ? fallback : 'BRL';
 }
 
-export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'cpa' | 'roi' | 'cpm' | 'hook' | 'body';
+export type MetricKey = 'spend' | 'revenue' | 'orders' | 'conversion' | 'cpl' | 'cpa' | 'roi' | 'cpm' | 'hook' | 'body' | 'profit' | 'ticket';
 export const percentMetrics: ReadonlySet<MetricKey> = new Set<MetricKey>(['conversion', 'hook', 'body']);
 /** null quando falta o dado para calcular, para não mostrar um zero falso. */
 export function metricValue(rows: FinancialRow[], currency: string, key: MetricKey): number | null {
   const m = financialMetrics(rows, currency);
-  const has: Record<MetricKey, unknown> = { spend: m.count, revenue: m.count, orders: m.count, conversion: m.leads, cpl: m.knownLeads && m.spend, cpa: m.knownOrders && m.spend, roi: m.knownInvestment, cpm: m.impressions, hook: m.videoImpressions, body: m.videoPlays };
+  const has: Record<MetricKey, unknown> = { spend: m.count, revenue: m.count, orders: m.count, conversion: m.leads, cpl: m.knownLeads && m.spend, cpa: m.knownOrders && m.spend, roi: m.knownInvestment, cpm: m.impressions, hook: m.videoImpressions, body: m.videoPlays, profit: m.knownInvestment, ticket: m.orders };
   // ROI em múltiplo: faturamento ÷ investimento. 1x = empatou.
-  return has[key] ? (key === 'roi' ? m.roi_x : m[key]) : null;
+  return has[key] ? (key === 'roi' ? m.roi_x : key === 'ticket' ? m.revenue / m.orders : m[key]) : null;
 }
