@@ -12,7 +12,7 @@ import { errorMessage } from './common';
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** Pede ao Claude os dados novos da Meta e da LEONA e recarrega a tela quando eles entram. */
-export function RefreshMetrics() {
+export function RefreshMetrics({ label = 'Atualizar' }: { label?: string }) {
   const admin = useIsAdmin(); const qc = useQueryClient();
   const read = useServerFn(getMetricRefresh); const ask = useServerFn(requestMetricRefresh);
   const q = useQuery({ queryKey: ['metric-refresh'], queryFn: () => read(), refetchInterval: (s) => isOpen(s.state.data?.last) ? 10_000 : false });
@@ -31,6 +31,6 @@ export function RefreshMetrics() {
   const note = running ? 'Buscando na Meta e na LEONA. Leva alguns minutos.' : last?.status === 'erro' ? last.error || 'A última atualização falhou.' : q.data?.importedAt ? `Dados de ${when(q.data.importedAt)}` : '';
   return <div className="flex items-center gap-2 flex-wrap">
     {note && <span className="muted text-xs" role="status">{note}</span>}
-    {admin && <Button type="button" size="sm" variant="outline" disabled={running} onClick={() => start.mutate()}><RefreshCw className={running ? 'animate-spin' : ''} />{running ? 'Atualizando…' : 'Atualizar'}</Button>}
+    {admin && <Button type="button" size="sm" variant="outline" disabled={running} onClick={() => start.mutate()}><RefreshCw className={running ? 'animate-spin' : ''} />{running ? 'Atualizando…' : label}</Button>}
   </div>;
 }
