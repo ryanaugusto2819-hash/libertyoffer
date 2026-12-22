@@ -543,9 +543,9 @@ export type Database = {
         Relationships: []
       }
       offer_ads: {
-        Row: { aliases: string[]; cover_file_id: string | null; created_at: string; created_by: string; id: string; media_keys: string[]; name: string; notes: string; offer_id: string; stages: string[]; video_file_id: string | null; video_url: string }
-        Insert: { aliases?: string[]; cover_file_id?: string | null; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name: string; notes?: string; offer_id: string; video_file_id?: string | null; stages?: string[]; video_url?: string }
-        Update: { aliases?: string[]; cover_file_id?: string | null; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name?: string; notes?: string; offer_id?: string; video_file_id?: string | null; stages?: string[]; video_url?: string }
+        Row: { aliases: string[]; cover_file_id: string | null; cover_source_url: string; created_at: string; created_by: string; id: string; media_keys: string[]; name: string; notes: string; offer_id: string; stages: string[]; video_file_id: string | null; video_url: string }
+        Insert: { aliases?: string[]; cover_file_id?: string | null; cover_source_url?: string; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name: string; notes?: string; offer_id: string; video_file_id?: string | null; stages?: string[]; video_url?: string }
+        Update: { aliases?: string[]; cover_file_id?: string | null; cover_source_url?: string; created_at?: string; created_by?: string; id?: string; media_keys?: string[]; name?: string; notes?: string; offer_id?: string; video_file_id?: string | null; stages?: string[]; video_url?: string }
         Relationships: []
       }
       offers: {

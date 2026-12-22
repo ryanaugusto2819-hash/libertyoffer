@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { ExternalLink, History, ImagePlus, LoaderCircle, Megaphone, Pencil, Play, Plus, Trash2 } from 'lucide-react';
@@ -8,14 +8,15 @@ import { Input } from '@/components/ui/input';
 import { deleteFile, fileUrl } from '@/lib/dr.functions';
 import { deleteOfferAd, saveOfferAd, setOfferAdStages } from '@/lib/operations.functions';
 import { adStages, adStatuses, markCovered, metaStatus, offerAdSchema, toggleStage } from '@/lib/operations-schemas';
-import { mainCurrency, metricValue, type MetricKey } from '@/lib/results';
+import { importAdCovers } from '@/lib/ad-covers.functions';
+import { chosenRange, inRange, mainCurrency, metricValue, type MetricKey, type PeriodChoice } from '@/lib/results';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { useIsAdmin, useWorkspace } from './workspace';
 import { useOperations } from './operations-data';
 import { Empty, Field, Modal, errorMessage } from './common';
 import { uploadFile } from './uploads';
 import { RefreshMetrics } from './refresh-metrics';
-import { cards, FinancialResults, formatMetric, type FinanceRow } from './results';
+import { cards, FinancialResults, formatMetric, PeriodFilter, type FinanceRow } from './results';
 
 type Data = NonNullable<ReturnType<typeof useOperations>['data']>;
 type OfferAd = Data['offerAds'][number];
@@ -30,6 +31,17 @@ function adOf(data: Data | undefined) {
     const ad = ads.get(links.get(r.external_id)?.offer_ad_id ?? '');
     return ad ? { id: ad.id, name: ad.name } : { id: `meta:${r.external_id}`, name: `Anúncio …${r.external_id.slice(-6)}` };
   };
+}
+
+/** Anúncio novo chega da Meta só com o link da capa, que vence em alguns dias: guarda a imagem no sistema. */
+function useMissingCovers(ads: OfferAd[] | undefined, admin: boolean) {
+  const run = useServerFn(importAdCovers); const qc = useQueryClient(); const tried = useRef('');
+  const pending = admin ? (ads ?? []).filter((a) => !a.cover_file_id && a.cover_source_url).map((a) => a.id).join() : '';
+  useEffect(() => {
+    if (!pending || tried.current === pending) return;
+    tried.current = pending;
+    void run().then((r) => r.saved ? qc.invalidateQueries({ queryKey: ['operations', 'finance'] }) : undefined).catch(() => undefined);
+  }, [pending, run, qc]);
 }
 
 function useCanSee() { const w = useWorkspace(); const admin = useIsAdmin(); return admin || w.roles.some((r) => r.user_id === w.userId && r.role === 'traffic'); }
@@ -51,19 +63,23 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
   const allowed = useCanSee();
   const url = useServerFn(fileUrl); const setStage = useServerFn(setOfferAdStages); const qc = useQueryClient();
   const [filter, setFilter] = useState<string[]>([]); const [saving, setSaving] = useState('');
+  const [range, setRange] = useState<PeriodChoice>({ period: 'all', from: '', to: '' });
   const [editing, setEditing] = useState<OfferAd | 'new' | null>(null);
   const [video, setVideo] = useState<{ url: string; name: string } | null>(null);
+  useMissingCovers(q.data?.offerAds, admin);
   if (!allowed) return null;
   if (q.isError) return <Empty title="Não foi possível carregar os anúncios" description={q.error.message} />;
   const which = adOf(q.data);
   const finance = q.data?.finance ?? [];
   const rows = markCovered(finance, new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''))).filter((r) => r.offer_id === offerId);
-  const currency = mainCurrency(rows, w.offers.find((o) => o.id === offerId)?.currency);
+  const dates = chosenRange(range);
+  const inPeriod = rows.filter((r) => inRange(r.date, dates));
+  const currency = mainCurrency(inPeriod.length ? inPeriod : rows, w.offers.find((o) => o.id === offerId)?.currency);
   const registered = (q.data?.offerAds ?? []).filter((a) => a.offer_id === offerId);
   const others = new Map<string, string>();
   for (const r of rows) { const a = which(r); if (a.id.startsWith('meta:')) others.set(a.id, a.name); }
   const list = [...registered.map((a) => ({ id: a.id, name: a.name, ad: a as OfferAd | null })), ...[...others].map(([id, name]) => ({ id, name, ad: null }))]
-    .map((a) => ({ ...a, rows: rows.filter((r) => which(r).id === a.id), links: (q.data?.adLinks ?? []).filter((l) => a.ad ? l.offer_ad_id === a.id : `meta:${l.ad_id}` === a.id) }))
+    .map((a) => ({ ...a, rows: inPeriod.filter((r) => which(r).id === a.id), links: (q.data?.adLinks ?? []).filter((l) => a.ad ? l.offer_ad_id === a.id : `meta:${l.ad_id}` === a.id) }))
     .map((a) => ({ ...a, statuses: adStatuses(a.ad?.stages ?? [], a.links) }))
     .sort((a, b) => (metricValue(b.rows, currency, 'orders') ?? 0) - (metricValue(a.rows, currency, 'orders') ?? 0) || (metricValue(b.rows, currency, 'spend') ?? 0) - (metricValue(a.rows, currency, 'spend') ?? 0));
   const visible = list.filter((a) => filter.every((s) => a.statuses.includes(s)));
@@ -74,8 +90,8 @@ export function OfferAds({ offerId, onHistory }: { offerId: string; onHistory: (
   }
 
   return <section className="mb-8">
-    <div className="section-heading"><div><h2>Anúncios da oferta <span className="count-badge">{list.length}</span></h2><p>Resultados de todo o período, somando as campanhas que usam cada anúncio.</p></div><div className="flex items-center gap-2 flex-wrap justify-end"><RefreshMetrics label="Atualizar todos os anúncios" />{admin && <Button size="sm" onClick={() => setEditing('new')}><Plus />Adicionar anúncio</Button>}</div></div>
-    {list.length > 0 && <div className="ad-filters" role="group" aria-label="Filtrar por status"><button type="button" aria-pressed={!filter.length} className={filter.length ? '' : 'is-active'} onClick={() => setFilter([])}>Todos <span>{list.length}</span></button>{adStages.map((s) => { const on = filter.includes(s); return <button type="button" key={s} aria-pressed={on} className={on ? 'is-active' : ''} onClick={() => setFilter((now) => now.includes(s) ? now.filter((x) => x !== s) : [...now, s])}>{plural[s]} <span>{list.filter((a) => a.statuses.includes(s)).length}</span></button>; })}</div>}
+    <div className="section-heading"><div><h2>Anúncios da oferta <span className="count-badge">{list.length}</span></h2><p>Resultados do período escolhido, somando as campanhas que usam cada anúncio.</p></div><div className="flex items-center gap-2 flex-wrap justify-end"><RefreshMetrics label="Atualizar todos os anúncios" />{admin && <Button size="sm" onClick={() => setEditing('new')}><Plus />Adicionar anúncio</Button>}</div></div>
+    {list.length > 0 && <div className="ad-toolbar"><div className="ad-filters" role="group" aria-label="Filtrar por status"><button type="button" aria-pressed={!filter.length} className={filter.length ? '' : 'is-active'} onClick={() => setFilter([])}>Todos <span>{list.length}</span></button>{adStages.map((s) => { const on = filter.includes(s); return <button type="button" key={s} aria-pressed={on} className={on ? 'is-active' : ''} onClick={() => setFilter((now) => now.includes(s) ? now.filter((x) => x !== s) : [...now, s])}>{plural[s]} <span>{list.filter((a) => a.statuses.includes(s)).length}</span></button>; })}</div><div className="filterbar ad-period"><PeriodFilter value={range} onChange={setRange} /></div></div>}
     {q.isPending ? <p className="muted text-sm">Carregando anúncios…</p> : !list.length ? <Empty title="Nenhum anúncio nesta oferta" description="Os anúncios da Meta entram aqui na próxima atualização. Você também pode adicionar um." /> : !visible.length ? <p className="muted text-sm">Nenhum anúncio com {filter.length > 1 ? 'todos esses status' : 'este status'}.</p> : <div className="ads-grid">{visible.map((a) => {
       const live = a.links.filter((l) => l.status === 'ACTIVE').length; const meta = metaStatus(a.links);
       return <article className="ad-card" key={a.id}>

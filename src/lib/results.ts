@@ -30,6 +30,16 @@ export function periodRange(period: Exclude<Period, 'custom'>, now = new Date())
   }
 }
 
+export type PeriodChoice = { period: Period; from: string; to: string };
+export const chosenRange = (c: PeriodChoice, now = new Date()) => c.period === 'custom' ? { from: c.from, to: c.to } : periodRange(c.period, now);
+/** Ao passar para "Escolher datas", começa pelas datas que já estavam na tela. */
+export function changePeriod(c: PeriodChoice, period: Period, now = new Date()): PeriodChoice {
+  if (period !== 'custom') return { period, from: '', to: '' };
+  const { from, to } = chosenRange(c, now);
+  return { period, from, to: to || localDay(now) };
+}
+export const inRange = (date: string, { from, to }: { from: string; to: string }) => (!from || date >= from) && (!to || date <= to);
+
 /** Moeda em que dá para somar mais lançamentos (contando os que têm câmbio); empate vai para o real. */
 export function mainCurrency(rows: { currency: string; conversion_currency?: string | null }[], fallback = 'BRL'): string {
   const count = (c: string) => rows.filter((r) => r.currency === c || r.conversion_currency === c).length;

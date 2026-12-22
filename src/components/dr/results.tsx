@@ -5,7 +5,7 @@ import { DollarSign, Eye, MousePointerClick, Percent, PlayCircle, Plus, Shopping
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { currencies, financialMetrics, markCovered } from '@/lib/operations-schemas';
-import { localDay, mainCurrency, metricValue, percentMetrics, periodRange, periods, type MetricKey, type Period } from '@/lib/results';
+import { changePeriod, chosenRange, inRange, mainCurrency, metricValue, percentMetrics, periods, type MetricKey, type Period, type PeriodChoice } from '@/lib/results';
 import { useIsAdmin, useWorkspace } from './workspace';
 import { useOperations } from './operations-data';
 import { Empty, formatDate } from './common';
@@ -49,6 +49,19 @@ export function Results({ offer, setOffer, country, setCountry }: { offer: strin
   return allowed ? <FinancialResults offer={offer} group={byOffer} country={country} filters={filters} admin={admin} /> : <div className="filterbar">{filters}</div>;
 }
 
+/** Escolha do período: opções prontas ou duas datas. */
+export function PeriodFilter({ value, onChange }: { value: PeriodChoice; onChange: (v: PeriodChoice) => void }) {
+  return <>
+    <select aria-label="Período" value={value.period} onChange={(e) => onChange(changePeriod(value, e.target.value as Period))}>
+      {periods.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+    </select>
+    {value.period === 'custom' && <>
+      <Input aria-label="Data inicial" className="w-36" type="date" value={value.from} max={value.to || undefined} onChange={(e) => onChange({ ...value, from: e.target.value })} />
+      <Input aria-label="Data final" className="w-36" type="date" value={value.to} min={value.from || undefined} onChange={(e) => onChange({ ...value, to: e.target.value })} />
+    </>}
+  </>;
+}
+
 export type FinanceRow = NonNullable<ReturnType<typeof useOperations>['data']>['finance'][number];
 type Detail = { text: string; code?: string };
 type GroupItem = { id: string; name: string; details?: Detail[] };
@@ -64,17 +77,16 @@ export function formatMetric(key: MetricKey, v: number | null, currency: string)
 export function FinancialResults({ offer, country = '', filters, admin, group, match, history = false, initialPeriod = '7d' }: { offer: string; country?: string; filters: React.ReactNode; admin: boolean; group: Group; match?: (r: FinanceRow) => boolean; history?: boolean; initialPeriod?: Period }) {
   const w = useWorkspace();
   const q = useOperations('finance');
-  const [period, setPeriod] = useState<Period>(initialPeriod);
-  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [range, setRange] = useState<PeriodChoice>({ period: initialPeriod, from: '', to: '' });
   // A moeda escolhida vale só para a oferta atual: outra oferta pode vender em outra moeda.
   const [chosen, setChosen] = useState({ offer: '', currency: '' });
   const [metric, setMetric] = useState<MetricKey>('revenue');
 
-  const { from, to } = period === 'custom' ? custom : periodRange(period);
+  const { from, to } = chosenRange(range);
   const finance = q.data?.finance ?? [];
   const adsWithSpend = new Set(finance.filter((r) => r.source === 'meta').map((r) => r.external_id ?? ''));
   const scope = markCovered(finance, adsWithSpend).filter((r) => (offer ? r.offer_id === offer : !w.offers.find((o) => o.id === r.offer_id)?.archived) && (!country || w.offers.find((o) => o.id === r.offer_id)?.country === country) && (!match || match(r)));
-  const rows = scope.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
+  const rows = scope.filter((r) => inRange(r.date, { from, to }));
   const currency = (chosen.offer === offer && chosen.currency) || mainCurrency(rows.length ? rows : scope, w.offers.find((o) => o.id === offer)?.currency);
   const money = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(v);
   const num = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -94,13 +106,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
   return <section className="results" aria-label="Resultados">
     <div className="filterbar">
       {filters}
-      <select aria-label="Período" value={period} onChange={(e) => { const next = e.target.value as Period; if (next === 'custom') setCustom(period === 'custom' ? custom : from ? { from, to } : { from: '', to: localDay() }); setPeriod(next); }}>
-        {periods.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-      </select>
-      {period === 'custom' && <>
-        <Input aria-label="Data inicial" className="w-36" type="date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-        <Input aria-label="Data final" className="w-36" type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-      </>}
+      <PeriodFilter value={range} onChange={setRange} />
       <select aria-label="Moeda" value={currency} onChange={(e) => setChosen({ offer, currency: e.target.value })}>{currencies.map((c) => <option key={c}>{c}</option>)}</select>
       <div className="ml-auto"><RefreshMetrics /></div>
     </div>
@@ -115,7 +121,7 @@ export function FinancialResults({ offer, country = '', filters, admin, group, m
       </div>
       {ignored > 0 && <p className="results-note" role="status">{ignored} {ignored === 1 ? 'lançamento está em outra moeda e ficou' : 'lançamentos estão em outra moeda e ficaram'} fora da soma em {currency}.</p>}
       {uncovered > 0 && <p className="results-note" role="status">{uncovered} de {totals.orders} vendas vieram de anúncios sem gasto importado. Elas contam em vendas e faturamento, mas ficam fora de CPA, CPL, ROAS, lucro e ROI.</p>}
-      {metaLeads > 0 && <p className="results-note" role="status">{metaLeads} leads são conversas contadas pela Meta, porque o WhatsApp desses anúncios está fora da LEONA. CPL e conversão deles são aproximados.</p>}
+      {metaLeads > 0 && <p className="results-note" role="status">{metaLeads} leads são conversas contadas pela Meta. Os outros vêm da LEONA, com parte estimada quando a Meta não conta as conversas do número.</p>}
       {totals.count > 0 && <>
         <dl className="results-extra">{extra.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
         <div className="results-panels">

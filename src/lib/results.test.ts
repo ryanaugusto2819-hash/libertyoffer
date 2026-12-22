@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { localDay, mainCurrency, metricValue, periodRange } from './results';
+import { changePeriod, chosenRange, inRange, localDay, mainCurrency, metricValue, periodRange } from './results';
 import { adStatuses, markCovered, toggleStage } from './operations-schemas';
 
 const row = { currency: 'MXN', ad_spend: 100, revenue: 400, orders: 5, leads: 20, product_cost: 0, delivery_cost: 0, payment_fees: 0, other_cost: 0 };
@@ -10,6 +10,17 @@ describe('Resultados do dashboard', () => {
     expect(periodRange('yesterday', night)).toEqual({ from: '2026-11-30', to: '2026-11-30' });
     expect(periodRange('7d', night)).toEqual({ from: '2026-11-25', to: '2026-12-01' });
     expect(periodRange('month', night)).toEqual({ from: '2026-12-01', to: '2026-12-01' });
+  });
+  it('escolher datas parte do período que estava na tela', () => {
+    const week = { period: '7d' as const, from: '', to: '' };
+    expect(changePeriod(week, 'custom', night)).toEqual({ period: 'custom', from: '2026-11-25', to: '2026-12-01' });
+    expect(changePeriod({ ...week, period: 'all' }, 'custom', night)).toEqual({ period: 'custom', from: '', to: '2026-12-01' });
+    expect(chosenRange({ period: 'custom', from: '2026-11-10', to: '' }, night)).toEqual({ from: '2026-11-10', to: '' });
+  });
+  it('o período inclui o primeiro e o último dia', () => {
+    const r = { from: '2026-12-01', to: '2026-12-02' };
+    expect(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'].map((d) => inRange(d, r))).toEqual([false, true, true, false]);
+    expect(inRange('2020-01-01', { from: '', to: '' })).toBe(true);
   });
   it('taxa de conversão é vendas dividido por leads, somando antes de dividir', () => {
     expect(metricValue([row], 'MXN', 'conversion')).toBe(25);
