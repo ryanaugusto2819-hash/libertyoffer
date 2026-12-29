@@ -126,7 +126,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
   const admin = useIsAdmin(); const days = daysRunning(ad);
   const perDay = dailyReach(ad);
   const libraryLink = `https://www.facebook.com/ads/library/?id=${ad.library_ad_id}`;
-  return <article className={`rounded-md border overflow-hidden grid ${ad.is_origin ? 'border-emerald-500' : ''}`}>
+  return <article style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 760px' }} className={`rounded-md border overflow-hidden grid ${ad.is_origin ? 'border-emerald-500' : ''}`}>
     <div className="relative bg-black aspect-[9/16] max-h-[420px] w-full">
       {playing
         ? <video src={playing} poster={ad.cover_url || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />
@@ -306,7 +306,7 @@ export function SpyLibraryPanel({ offerId }: { offerId: string }) {
       <Card title="Criativos que mais escalam" hint="média de alcance por dia">
         {!top.length ? <p className="muted text-xs">Sem dados de alcance ainda.</p> : <ul className="grid gap-2">{top.map((a, i) => <li key={a.id} className="flex items-center gap-3">
           <span className="muted w-4 text-xs">{i + 1}</span>
-          {a.cover_url ? <img src={a.cover_url} alt="" referrerPolicy="no-referrer" className="h-12 w-9 rounded-md object-cover bg-muted" /> : <span className="h-12 w-9 rounded-md bg-muted" />}
+          {a.cover_url ? <img src={a.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-12 w-9 rounded-md object-cover bg-muted" /> : <span className="h-12 w-9 rounded-md bg-muted" />}
           <div className="min-w-0 flex-1"><p className="text-sm font-semibold tabular-nums">{num(dailyReach(a) ?? 0)}<span className="muted text-xs font-normal">/dia</span></p>
             <p className="muted text-xs">{num(a.reach ?? 0)} pessoas · {daysRunning(a) ?? '—'} dias{a.is_origin ? ' · origem' : ''}</p></div>
         </li>)}</ul>}

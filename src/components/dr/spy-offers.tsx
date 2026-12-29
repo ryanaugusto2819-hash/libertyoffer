@@ -140,7 +140,7 @@ function scaleStatus(sum: SpyOfferSummary | undefined): 'escalada' | 'teste' | n
   return sum.total_reach >= LIMITE_ESCALADA ? 'escalada' : 'teste';
 }
 function ScaleBadge({ status }: { status: 'escalada' | 'teste' | null }) {
-  if (!status) return <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80 backdrop-blur">SEM DADOS</span>;
+  if (!status) return <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80">SEM DADOS</span>;
   return status === 'escalada'
     ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white shadow"><Flame size={12} />ESCALADA</span>
     : <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-bold tracking-wide text-black shadow"><FlaskConical size={12} />EM TESTE</span>;
@@ -198,9 +198,9 @@ export function SpyOffers() {
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/30" />
           <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5"><ScaleBadge status={st} /><OperationBadge value={(o as any).operation} /><SourceBadge value={(o as any).source} overImage />
             {!!sum?.validated_ads && <span className="relative inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(249,115,22,0.85)]"><span className="absolute inset-0 animate-ping rounded-full bg-orange-500/50" /><Zap size={12} className="relative" /><span className="relative">{sum.validated_ads} VALIDADO{sum.validated_ads === 1 ? '' : 'S'}</span></span>}</div>
-          <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur group-hover:bg-primary"><ArrowUpRight size={15} /></span>
+          <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white group-hover:bg-primary"><ArrowUpRight size={15} /></span>
           <div className="absolute inset-x-3 bottom-3"><h3 className="truncate text-lg font-semibold text-white drop-shadow">{o.name}</h3>
-            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">{o.niche?<span className="rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{o.niche}</span>:<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur">Sem nicho</span>}{o.country&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur">{o.country}</span>}{o.product&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white backdrop-blur truncate max-w-[140px]">{o.product}</span>}</div></div>
+            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">{o.niche?<span className="rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{o.niche}</span>:<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">Sem nicho</span>}{o.country&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">{o.country}</span>}{o.product&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white truncate max-w-[140px]">{o.product}</span>}</div></div>
         </Link>
         <div className="grid gap-3 p-3">
           <SpyOfferStats sum={sum}/>

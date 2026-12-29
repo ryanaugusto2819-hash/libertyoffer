@@ -19,7 +19,14 @@ export function SpyCoverImage({ file, alt, className = 'offer-image' }: { file?:
 }
 
 async function dataUrlToFile(dataUrl: string, name: string) {
-  const blob = await (await fetch(dataUrl)).blob();
+  let blob = await (await fetch(dataUrl)).blob();
+  // A IA devolve PNG de ~2 MB; em WebP a capa fica com a mesma aparência e abre muito mais rápido.
+  try {
+    const bmp = await createImageBitmap(blob); const canvas = document.createElement('canvas'); const k = Math.min(1, 1280 / bmp.width);
+    canvas.width = Math.round(bmp.width * k); canvas.height = Math.round(bmp.height * k); canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const webp = await new Promise<Blob | null>(r => canvas.toBlob(r, 'image/webp', 0.85));
+    if (webp?.type === 'image/webp' && webp.size < blob.size) { blob = webp; name = name.replace(/\.\w+$/, '.webp'); }
+  } catch { /* segue com o original */ }
   return new File([blob], name, { type: blob.type || 'image/png' });
 }
 

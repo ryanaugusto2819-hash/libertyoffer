@@ -34,7 +34,7 @@ const ORIGENS: Record<string, [typeof Library, string, string]> = {
 export function SourceBadge({ value, overImage = false }: { value: string; overImage?: boolean }) {
   const o = ORIGENS[value]; if (!o) return null;
   const [Icon, label, title] = o;
-  return <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${overImage ? 'bg-black/60 text-white backdrop-blur' : 'border bg-card'}`}><Icon size={12} />{label}</span>;
+  return <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${overImage ? 'bg-black/60 text-white' : 'border bg-card'}`}><Icon size={12} />{label}</span>;
 }
 export function SpyOperationControl({ offer, canWrite }: { offer: { id: string; name: string } & Record<string, any>; canWrite: boolean }) {
   const save = useServerFn(setSpyOperation); const qc = useQueryClient(); const [busy, setBusy] = useState(false);
