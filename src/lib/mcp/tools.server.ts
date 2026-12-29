@@ -654,12 +654,18 @@ export const tools: Tool[] = [
     const done = new Set<string>(usados.data?.value?.ids ?? []);
     const offers = await get<any[]>(db.from('spy_offers').select('id,name,country').eq('operation', 'low_ticket').eq('archived', false).neq('review_status', 'reprovada').limit(500));
     if (!offers.length) return { anuncios: [], palavras: [] };
-    const ads = (await get<any[]>(db.from('spy_library_ads').select('spy_offer_id,library_ad_id,body_text,transcript,video_url,reach').in('spy_offer_id', offers.map(o => o.id)).order('reach', { ascending: false, nullsFirst: false }).limit(1000))).filter(x => !done.has(x.library_ad_id));
+    // Já há palavras inteligentes de sobra esperando a vez: não gasta IA criando mais.
+    const kw = await get<any[]>(db.from('lt_keywords').select('term,country,source,searches,active').limit(2000));
+    if (kw.filter(k => k.source === 'inteligente' && k.active && !k.searches).length >= 40) return { anuncios: [], palavras: [] };
+    const all = (await get<any[]>(db.from('spy_library_ads').select('spy_offer_id,library_ad_id,body_text,transcript,video_url,reach').in('spy_offer_id', offers.map(o => o.id)).order('reach', { ascending: false, nullsFirst: false }).limit(1000)));
+    // No máximo 2 anúncios por oferta no total: página com 80 anúncios não pode gerar 80 listas parecidas.
+    const usadosPor = new Map<string, number>();
+    for (const x of all) if (done.has(x.library_ad_id)) usadosPor.set(x.spy_offer_id, (usadosPor.get(x.spy_offer_id) ?? 0) + 1);
+    const ads = all.filter(x => !done.has(x.library_ad_id) && (usadosPor.get(x.spy_offer_id) ?? 0) < 2);
     // No máximo 1 anúncio por oferta a cada vez e 8 por rodada: variedade em vez de repetição.
     const por = new Map<string, any>();
     for (const x of ads) { const cur = por.get(x.spy_offer_id); if (!cur || (!cur.transcript && x.transcript)) por.set(x.spy_offer_id, x); }
-    const kw = await get<any[]>(db.from('lt_keywords').select('term,country').limit(1000));
-    return { anuncios: [...por.values()].slice(0, 8).map(x => { const o = offers.find(y => y.id === x.spy_offer_id); return { library_ad_id: x.library_ad_id, oferta: o.name, pais: /mx|m[eé]xico/i.test(o.country) ? 'MX' : 'BR', texto: (x.body_text ?? '').slice(0, 900), transcricao: (x.transcript ?? '').slice(0, 1800), tem_video: !!x.video_url }; }), palavras: kw };
+    return { anuncios: [...por.values()].slice(0, 8).map(x => { const o = offers.find(y => y.id === x.spy_offer_id); return { library_ad_id: x.library_ad_id, oferta: o.name, pais: /mx|m[eé]xico/i.test(o.country) ? 'MX' : 'BR', texto: (x.body_text ?? '').slice(0, 900), transcricao: (x.transcript ?? '').slice(0, 1800), tem_video: !!x.video_url }; }), palavras: kw.map(k => ({ term: k.term, country: k.country })) };
   }),
   T('salvar_palavras_inteligentes', 'Salvar palavras inteligentes (Low Ticket)', 'write', 'Grava palavras criadas pela IA a partir das transcrições e marca os anúncios como usados. Ignora as que já existem.', { palavras: z.array(z.object({ termo: z.string().min(2).max(80), pais: z.enum(['BR', 'MX']) })).max(80), anuncios_usados: z.array(z.string().regex(/^\d+$/)).max(20).default([]) }, async (a, { db }) => {
     const criadas = await addSmartKeywords(db, 'BR', a.palavras.filter((p: any) => p.pais === 'BR').map((p: any) => p.termo), 'criada das transcrições') + await addSmartKeywords(db, 'MX', a.palavras.filter((p: any) => p.pais === 'MX').map((p: any) => p.termo), 'criada das transcrições');
