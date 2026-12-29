@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { Toaster } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { CHUNK_ERROR, recoverChunks } from "../lib/chunk-recovery";
 
 function NotFoundComponent() {
   return (
@@ -43,10 +44,8 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
     // Arquivo de uma versão antiga do site (houve deploy novo): recarrega uma vez.
-    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(String((error as Error | undefined)?.message ?? ''))) {
-      const last = Number(sessionStorage.getItem('chunk-reload') || 0);
-      if (Date.now() - last > 30_000) { sessionStorage.setItem('chunk-reload', String(Date.now())); window.location.reload(); }
-    }
+    const message = String((error as Error | undefined)?.message ?? '');
+    if (CHUNK_ERROR.test(message)) recoverChunks(message);
   }, [error]);
 
   return (
@@ -138,16 +137,10 @@ function RootComponent() {
   // Depois de um deploy novo, as páginas abertas pedem arquivos antigos que já não existem:
   // recarrega sozinho (no máximo 1x a cada 30s) em vez de mostrar "This page didn't load".
   useEffect(() => {
-    const reload = (e?: Event) => {
-      const last = Number(sessionStorage.getItem('chunk-reload') || 0);
-      if (Date.now() - last < 30_000) return;
-      e?.preventDefault?.();
-      sessionStorage.setItem('chunk-reload', String(Date.now()));
-      window.location.reload();
-    };
+    const reload = (e: Event) => { if (recoverChunks(String((e as Event & { payload?: Error }).payload?.message ?? ''))) e.preventDefault(); };
     const onError = (e: PromiseRejectionEvent | ErrorEvent) => {
       const msg = String((e as PromiseRejectionEvent).reason?.message ?? (e as ErrorEvent).message ?? '');
-      if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)) reload();
+      if (CHUNK_ERROR.test(msg)) recoverChunks(msg);
     };
     window.addEventListener('vite:preloadError', reload);
     window.addEventListener('unhandledrejection', onError);

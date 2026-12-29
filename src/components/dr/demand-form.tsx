@@ -146,7 +146,7 @@ export function DemandForm({ open, setOpen, source, offerId, preset }: { open: b
   const spy = dropped ? [] : preset?.reference ?? []; const filesOf = (n: number): ItemFiles => { const f = files[n] ?? noFiles(); return n === 0 ? { ...f, reference: [...spy, ...f.reference] } : f; };
   const setItem = (v: ItemInput) => setForm({ ...form, items: form.items.map((x, n) => n === i ? v : x) });
   const setItemFiles = (f: ItemFiles) => { let next = f; if (i === 0 && spy.length) { const kept = f.reference.includes(spy[0]!); if (!kept) setDropped(true); next = { ...f, reference: f.reference.filter(x => !spy.includes(x)) }; } setFiles(files.map((x, n) => n === i ? next : x)); };
-  const missing = briefMissing(readBrief(item.ai_brief), { reference: filesOf(i).reference.length > 0, material: filesOf(i).material.length > 0 });
+  const missing = [...(form.offer_id ? [] : ['a oferta']), ...briefMissing(readBrief(item.ai_brief), { reference: filesOf(i).reference.length > 0, material: filesOf(i).material.length > 0 })];
   const remove = (n: number) => { setForm({ ...form, items: form.items.filter((_, x) => x !== n) }); setFiles(files.filter((_, x) => x !== n)); setActive(0); };
 
   const submit = async () => {
