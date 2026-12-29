@@ -19,6 +19,8 @@ import { SpyFilterButton } from './spy-filter';
 import { SpyNichesButton } from './spy-niches';
 import { SpyLowTicketButton } from './spy-low-ticket';
 import { OperationBadge, OperationTabs, SourceBadge, SpyOperationControl, useOperationFilter, type OperationFilter } from './operation';
+import { SpyTagsButton } from './spy-tags';
+import { readTags, resolveTags } from '@/lib/spy-tags';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { fileUrl } from '@/lib/dr.functions';
@@ -139,6 +141,10 @@ function scaleStatus(sum: SpyOfferSummary | undefined): 'escalada' | 'teste' | n
   if (!sum || sum.total_reach <= 0) return null;
   return sum.total_reach >= LIMITE_ESCALADA ? 'escalada' : 'teste';
 }
+/** Etiquetas da oferta: automáticas, com o que foi escolhido à mão por cima. */
+function offerTags(o: any, sum: SpyOfferSummary | undefined) {
+  return resolveTags(readTags(o.manual_tags), { scale: scaleStatus(sum), operation: o.operation ?? '', source: o.source ?? '', validatedAds: sum?.validated_ads ?? 0 });
+}
 function ScaleBadge({ status }: { status: 'escalada' | 'teste' | null }) {
   if (!status) return <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white/80">SEM DADOS</span>;
   return status === 'escalada'
@@ -173,8 +179,8 @@ export function SpyOffers() {
   const summaries = useQuery({ queryKey: ['spy-library-summaries'], queryFn: () => getSummaries(), staleTime: 300_000 });
   const sv = (id: string) => summaries.data?.[id];
   const sorters = { reach: (id: string) => sv(id)?.total_reach ?? -1, perDay: (id: string) => sv(id)?.reach_per_day ?? -1, ads: (id: string) => sv(id)?.active_ads ?? -1, spend: (id: string) => sv(id)?.total_reach ?? -1 } as const;
-  const shown = offers.filter(o => scale === 'todas' || scaleStatus(summaries.data?.[o.id]) === scale).sort((a, b) => sort === 'recent' ? (b.created_at ?? '').localeCompare(a.created_at ?? '') : sorters[sort](b.id) - sorters[sort](a.id));
-  const count = (k: 'escalada' | 'teste') => offers.filter(o => scaleStatus(summaries.data?.[o.id]) === k).length;
+  const shown = offers.filter(o => scale === 'todas' || offerTags(o, summaries.data?.[o.id]).scale === scale).sort((a, b) => sort === 'recent' ? (b.created_at ?? '').localeCompare(a.created_at ?? '') : sorters[sort](b.id) - sorters[sort](a.id));
+  const count = (k: 'escalada' | 'teste') => offers.filter(o => offerTags(o, summaries.data?.[o.id]).scale === k).length;
   return <>
     <PageHeader eyebrow="PESQUISA" title="Central de SPY" actions={<>{canWrite && <SpyLowTicketButton />}{canWrite && <SpyNichesButton />}{isAdmin && <SpyFilterButton />}<SpyQueueActions canWrite={canWrite} isAdmin={isAdmin} />{canWrite && <Button onClick={() => setOpen(true)}><Plus />Nova oferta</Button>}</>} />
     <OperationTabs value={operation} onChange={setOperation} count={k => listed.filter(o => inOperation(o, k)).length} />
@@ -187,7 +193,7 @@ export function SpyOffers() {
       const fallbackCover = w.files.find(f => ads.some(r => r.id === f.spy_id) && (f.mime_type.startsWith('image') || f.mime_type.startsWith('video')));
       const sum = summaries.data?.[o.id];
       const fallback = generatedCover?<SpyCoverImage file={generatedCover} alt={`Capa de ${o.name}`}/>:<ResearchCover file={fallbackCover}/>;
-      const st = scaleStatus(sum);
+      const tags = offerTags(o, sum);
       const spend = sum && sum.total_reach > 0 ? (sum.total_reach / 1000) * CPM_REFERENCIA : 0;
       const files = w.files.filter(f=>f.spy_offer_id===o.id&&f.spy_section!=='cover').length;
       return <div key={o.id} className="relative">
@@ -196,8 +202,8 @@ export function SpyOffers() {
         <Link to="/spy/$id" params={{id:o.id}} className="relative block aspect-[4/3] overflow-hidden bg-muted [&_img]:h-full [&_img]:w-full [&_img]:object-cover [&_img]:transition-transform group-hover:[&_img]:scale-[1.03]">
           <SpyLibraryCover url={sum?.cover_url ?? ''} alt={`Anúncio de origem de ${o.name}`} fallback={fallback}/>
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/30" />
-          <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5"><ScaleBadge status={st} /><OperationBadge value={(o as any).operation} /><SourceBadge value={(o as any).source} overImage />
-            {!!sum?.validated_ads && <span className="relative inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(249,115,22,0.85)]"><span className="absolute inset-0 animate-ping rounded-full bg-orange-500/50" /><Zap size={12} className="relative" /><span className="relative">{sum.validated_ads} VALIDADO{sum.validated_ads === 1 ? '' : 'S'}</span></span>}</div>
+          <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">{!tags.scaleHidden && <ScaleBadge status={tags.scale} />}<OperationBadge value={tags.operation} /><SourceBadge value={tags.source} overImage />
+            {!!tags.validated && <span className="relative inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(249,115,22,0.85)]"><span className="absolute inset-0 animate-ping rounded-full bg-orange-500/50" /><Zap size={12} className="relative" /><span className="relative">{tags.validated}</span></span>}</div>
           <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white group-hover:bg-primary"><ArrowUpRight size={15} /></span>
           <div className="absolute inset-x-3 bottom-3"><h3 className="truncate text-lg font-semibold text-white drop-shadow">{o.name}</h3>
             <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">{o.niche?<span className="rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{o.niche}</span>:<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">Sem nicho</span>}{o.country&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">{o.country}</span>}{o.product&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white truncate max-w-[140px]">{o.product}</span>}</div></div>
@@ -205,7 +211,7 @@ export function SpyOffers() {
         <div className="grid gap-3 p-3">
           <SpyOfferStats sum={sum}/>
           <div className="flex items-center justify-between gap-2 text-xs"><span className="muted inline-flex items-center gap-1"><Wallet size={12} />Gasto estimado</span><span className="font-semibold tabular-nums">{spend ? spend.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : '—'}</span></div>
-          <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyReviewControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span><DeleteSpyOfferButton id={o.id} name={o.name} /></div>
+          <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyReviewControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span>{canWrite && <SpyTagsButton offer={o as any} compact />}<DeleteSpyOfferButton id={o.id} name={o.name} /></div>
         </div>
       </article></div>;
     })}</div>}
@@ -230,10 +236,10 @@ export function SpyOfferDetail({ id }: { id: string }) {
       setBusy(true); try { await save({ data: spyOfferSchema.parse({ ...offer, archived: !offer.archived }) }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); toast.success(offer.archived ? 'Oferta restaurada' : 'Oferta arquivada'); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
     }}><Archive /></Button>{admin&&<Button variant="ghost" size="icon" title="Excluir oferta SPY" aria-label="Excluir oferta SPY" onClick={()=>setDeleteOpen(true)}><Trash2/></Button>}</>} />
     <SeenOnOpen id={offer.id} />
-    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={(offer as any).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
+    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={offerTags(offer, undefined).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
       if (!window.confirm('Mover esta oferta para Ofertas com o status Em Teste? Os anúncios e anexos serão preservados.')) return;
       try { const r = await moveToOffers({ data: { id: offer.id, status: 'Em teste' } }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); if (r.offerId) { await refreshWorkspace(qc, 'offers'); await navigate({ to: '/ofertas/$id', params: { id: r.offerId } }); } } catch (e) { toast.error(errorMessage(e)); }
-    }}><ArrowUpRight />Mover para Ofertas</Button>}{canWrite && <SpyCloneButton offerId={offer.id} />}</div>
+    }}><ArrowUpRight />Mover para Ofertas</Button>}{canWrite && <SpyTagsButton offer={offer as any} />}{canWrite && <SpyCloneButton offerId={offer.id} />}</div>
     <div className="tabs-bar">{tabs.map(t => <Button variant="ghost" key={t} className={tab === t ? 'tab-active' : ''} onClick={() => setTab(t)}>{t}</Button>)}</div>
     {tab === 'Informações' ? <SpyOfferInfoPanel offer={offer} canWrite={canWrite} cover={<SpyCoverGenerator offerId={id} offerName={offer.name} current={cover} canGenerate={canWrite} onSaved={()=>refreshWorkspace(qc,'files')}/>} /> : tab === 'Biblioteca' ? <SpyLibraryPanel offerId={id} /> : tab === 'Fluxo do WhatsApp' ? <><SpyFunnelPanel offerId={id} /><section className="settings-section"><h2>Arquivos do fluxo</h2><FilePanel key={tab} spy_offer_id={id} spy_section="whatsapp_flow" label={tab} editable={canWrite} /></section></> : <section className="settings-section"><h2>{tab}</h2><FilePanel key={tab} spy_offer_id={id} spy_section={tab === 'Fluxo do WhatsApp' ? 'whatsapp_flow' : 'deliverables'} label={tab} editable={canWrite} /></section>}
     <SpyOfferForm key={offer.id} open={edit} setOpen={setEdit} offer={offer} />
