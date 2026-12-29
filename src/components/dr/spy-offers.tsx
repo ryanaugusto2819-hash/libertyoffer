@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2, Flame, FlaskConical, Zap, Users, TrendingUp, CalendarClock, Megaphone, Wallet, LoaderCircle } from 'lucide-react';
+import { Plus, Search, ArrowUpRight, Archive, Pencil, Layers3, ExternalLink, Trash2, Flame, FlaskConical, Zap, Users, TrendingUp, CalendarClock, Megaphone, Wallet, LoaderCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ import { SpyFilterButton } from './spy-filter';
 import { SpyNichesButton } from './spy-niches';
 import { SpyLowTicketButton } from './spy-low-ticket';
 import { OperationBadge, OperationTabs, SourceBadge, SpyOperationControl, useOperationFilter, type OperationFilter } from './operation';
+import { updatedLabel } from '@/lib/spy-updated';
 import { SpyTagsButton } from './spy-tags';
 import { readTags, resolveTags } from '@/lib/spy-tags';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
@@ -151,6 +152,13 @@ function ScaleBadge({ status }: { status: 'escalada' | 'teste' | null }) {
     ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white shadow"><Flame size={12} />ESCALADA</span>
     : <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-bold tracking-wide text-black shadow"><FlaskConical size={12} />EM TESTE</span>;
 }
+/** Quando a Biblioteca desta oferta foi lida pela última vez. Fica laranja se passou de 2 dias ou se alguma página ficou para trás. */
+function UpdatedAt({ sum }: { sum: SpyOfferSummary | undefined }) {
+  if (!sum) return null;
+  const { text, days } = updatedLabel(sum.updated_at); const some = sum.late_pages > 0 && sum.late_pages < sum.pages;
+  const late = days === null || days > 2 || sum.late_pages > 0;
+  return <span title={sum.updated_at ? `Última leitura da Biblioteca: ${new Date(sum.updated_at).toLocaleString('pt-BR')}` : 'O robô ainda não leu a Biblioteca desta oferta'} className={`inline-flex items-center gap-1 text-xs ${late ? 'font-semibold text-amber-500' : 'muted'}`}><RefreshCw size={12} />{text}{some && ` · ${sum.late_pages} de ${sum.pages} páginas atrasada${sum.late_pages === 1 ? '' : 's'}`}</span>;
+}
 function SpyOfferStats({ sum }: { sum: SpyOfferSummary | undefined }) {
   const days = sum?.started_on ? daysRunning({ started_on: sum.started_on, ended_on: null }) : null;
   const perDay = sum && sum.total_reach > 0 ? Math.round(sum.total_reach / Math.max(1, days ?? 0)) : null;
@@ -209,6 +217,7 @@ export function SpyOffers() {
             <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">{o.niche?<span className="rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{o.niche}</span>:<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">Sem nicho</span>}{o.country&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white">{o.country}</span>}{o.product&&<span className="rounded-full bg-white/20 px-2 py-0.5 text-white truncate max-w-[140px]">{o.product}</span>}</div></div>
         </Link>
         <div className="grid gap-3 p-3">
+          <UpdatedAt sum={sum}/>
           <SpyOfferStats sum={sum}/>
           <div className="flex items-center justify-between gap-2 text-xs"><span className="muted inline-flex items-center gap-1"><Wallet size={12} />Gasto estimado</span><span className="font-semibold tabular-nums">{spend ? spend.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : '—'}</span></div>
           <div className="flex items-center gap-2 border-t pt-3"><div className="min-w-0 flex-1"><SpyReviewControl offer={o}/></div><span className="muted shrink-0 text-[11px]">{files} arquivo{files===1?'':'s'}</span>{canWrite && <SpyTagsButton offer={o as any} compact />}<DeleteSpyOfferButton id={o.id} name={o.name} /></div>
@@ -220,6 +229,7 @@ export function SpyOffers() {
   </>;
 }
 export function SpyOfferDetail({ id }: { id: string }) {
+  const getSummaries = useServerFn(getSpyLibrarySummaries); const summaries = useQuery({ queryKey: ['spy-library-summaries'], queryFn: () => getSummaries(), staleTime: 300_000 });
   const q = useOperations('spy'); const w = useWorkspace(); const canWrite = useCanWrite(); const admin = useIsAdmin(); const qc = useQueryClient(); const save = useServerFn(saveSpyOffer); const remove = useServerFn(deleteSpyOffer); const navigate = useNavigate(); const moveToOffers = useServerFn(setSpyOfferStatus);
   const [tab, setTab] = useState('Biblioteca'); const [edit, setEdit] = useState(false); const [busy, setBusy] = useState(false); const [deleteOpen,setDeleteOpen]=useState(false); const [confirmation,setConfirmation]=useState(''); const [deleting,setDeleting]=useState(false);
   const offer = q.data?.spyOffers.find(o => o.id === id);
@@ -236,7 +246,7 @@ export function SpyOfferDetail({ id }: { id: string }) {
       setBusy(true); try { await save({ data: spyOfferSchema.parse({ ...offer, archived: !offer.archived }) }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); toast.success(offer.archived ? 'Oferta restaurada' : 'Oferta arquivada'); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
     }}><Archive /></Button>{admin&&<Button variant="ghost" size="icon" title="Excluir oferta SPY" aria-label="Excluir oferta SPY" onClick={()=>setDeleteOpen(true)}><Trash2/></Button>}</>} />
     <SeenOnOpen id={offer.id} />
-    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={offerTags(offer, undefined).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
+    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={offerTags(offer, undefined).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/><UpdatedAt sum={summaries.data?.[id]} />{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
       if (!window.confirm('Mover esta oferta para Ofertas com o status Em Teste? Os anúncios e anexos serão preservados.')) return;
       try { const r = await moveToOffers({ data: { id: offer.id, status: 'Em teste' } }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); if (r.offerId) { await refreshWorkspace(qc, 'offers'); await navigate({ to: '/ofertas/$id', params: { id: r.offerId } }); } } catch (e) { toast.error(errorMessage(e)); }
     }}><ArrowUpRight />Mover para Ofertas</Button>}{canWrite && <SpyTagsButton offer={offer as any} />}{canWrite && <SpyCloneButton offerId={offer.id} />}</div>

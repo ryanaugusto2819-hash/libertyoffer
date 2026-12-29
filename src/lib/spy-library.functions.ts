@@ -40,15 +40,26 @@ export const transcribeSpyLibraryAd = createServerFn({ method: 'POST' }).middlew
 });
 
 // Resumo de cada oferta para os cards da Central de SPY: capa do anúncio de origem, tempo ativa, anúncios e alcance.
-export type SpyOfferSummary = { cover_url: string; started_on: string | null; active_ads: number; total_reach: number; reach_per_day: number; new_ads: number; validated_ads: number };
+export type SpyOfferSummary = { cover_url: string; started_on: string | null; active_ads: number; total_reach: number; reach_per_day: number; new_ads: number; validated_ads: number; updated_at: string | null; late_pages: number; pages: number };
 /** Anúncio com 5.000+ de alcance por dia ganha o rótulo VALIDADO. */
 export const VALIDADO_POR_DIA = 5_000;
+export const DIAS_ATRASO = 2;
+
+// O banco devolve no máximo 1.000 linhas por pedido: busca em partes até o fim.
+const PARTE = 1000;
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null; count?: number | null }>): Promise<{ data: T[]; error: { message: string } | null }> {
+  const first = await page(0, PARTE - 1);
+  if (first.error) return { data: [], error: first.error };
+  const starts = Array.from({ length: Math.max(0, Math.ceil((first.count ?? 0) / PARTE) - 1) }, (_, i) => (i + 1) * PARTE);
+  const rest = await Promise.all(starts.map(n => page(n, n + PARTE - 1)));
+  return { data: [first, ...rest].flatMap(r => r.data ?? []), error: rest.find(r => r.error)?.error ?? null };
+}
 
 export const getSpyLibrarySummaries = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const s = context.supabase as any;
   const [ads, pages, offers] = await Promise.all([
-    s.from('spy_library_ads').select('spy_offer_id,is_origin,cover_url,started_on,ended_on,active,reach,created_at').limit(20000),
-    s.from('spy_offer_pages').select('spy_offer_id,active_ads').limit(5000),
+    allRows((a, b) => s.from('spy_library_ads').select('spy_offer_id,is_origin,cover_url,started_on,ended_on,active,reach,created_at', { count: 'exact' }).order('id').range(a, b)),
+    allRows((a, b) => s.from('spy_offer_pages').select('spy_offer_id,active_ads,updated_at', { count: 'exact' }).order('spy_offer_id').order('page_id').range(a, b)),
     s.from('spy_offers').select('id,ads_seen_at').limit(5000),
   ]);
   for (const r of [ads, pages, offers]) if (r.error) throw new Error(r.error.message);
@@ -57,7 +68,7 @@ export const getSpyLibrarySummaries = createServerFn({ method: 'GET' }).middlewa
   const days = (start: string | null, end: string | null) => start ? Math.max(1, Math.floor(((end ? new Date(end + 'T00:00:00').getTime() : now) - new Date(start + 'T00:00:00').getTime()) / 86_400_000)) : 1;
   type Acc = SpyOfferSummary & { _rank: number; _counted: number };
   const out: Record<string, Acc> = {};
-  const get = (id: string) => (out[id] ??= { cover_url: '', started_on: null, active_ads: 0, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0, _rank: -1, _counted: 0 });
+  const get = (id: string) => (out[id] ??= { cover_url: '', started_on: null, active_ads: 0, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0, updated_at: null, late_pages: 0, pages: 0, _rank: -1, _counted: 0 });
   for (const a of ads.data as { spy_offer_id: string; is_origin: boolean; cover_url: string; started_on: string | null; ended_on: string | null; active: boolean; reach: number | null; created_at: string }[]) {
     const o = get(a.spy_offer_id);
     if (a.started_on && (!o.started_on || a.started_on < o.started_on)) o.started_on = a.started_on;
@@ -74,10 +85,17 @@ export const getSpyLibrarySummaries = createServerFn({ method: 'GET' }).middlewa
     if (rank > o._rank) { o._rank = rank; o.cover_url = a.cover_url; }
   }
   const fromPages: Record<string, number> = {};
-  for (const p of pages.data as { spy_offer_id: string; active_ads: number | null }[]) fromPages[p.spy_offer_id] = (fromPages[p.spy_offer_id] ?? 0) + (p.active_ads ?? 0);
+  for (const p of pages.data as { spy_offer_id: string; active_ads: number | null; updated_at: string }[]) fromPages[p.spy_offer_id] = (fromPages[p.spy_offer_id] ?? 0) + (p.active_ads ?? 0);
   const result: Record<string, SpyOfferSummary> = {};
   for (const [id, o] of Object.entries(out)) { const { _rank, _counted, ...rest } = o; result[id] = { ...rest, reach_per_day: Math.round(o.reach_per_day), active_ads: Math.max(_counted, fromPages[id] ?? 0) }; }
-  for (const [id, n] of Object.entries(fromPages)) result[id] ??= { cover_url: '', started_on: null, active_ads: n, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0 };
+  for (const [id, n] of Object.entries(fromPages)) result[id] ??= { cover_url: '', started_on: null, active_ads: n, total_reach: 0, reach_per_day: 0, new_ads: 0, validated_ads: 0, updated_at: null, late_pages: 0, pages: 0 };
+  // Última atualização da oferta e quantas páginas dela ficaram para trás (mais de 2 dias).
+  for (const p of pages.data as { spy_offer_id: string; updated_at: string }[]) {
+    const o = result[p.spy_offer_id]; if (!o) continue;
+    o.pages += 1;
+    if (!o.updated_at || p.updated_at > o.updated_at) o.updated_at = p.updated_at;
+    if (now - new Date(p.updated_at).getTime() > DIAS_ATRASO * 86_400_000) o.late_pages += 1;
+  }
   return result;
 });
 
