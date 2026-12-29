@@ -84,7 +84,16 @@ async function finishFile(ctx: Ctx, fileId: string) {
   const there = await ctx.db.storage.from(BUCKET).createSignedUrl(f.path, 60);
   if (there.error) throw new ToolError('O envio do arquivo ainda não terminou.');
   const version = f.purpose === 'final' && f.item_id ? await get(ctx.db.rpc('append_creative_version', { target_item: f.item_id, target_file: f.id })) : null;
-  return { arquivo_id: f.id, nome: f.name, ...(version ? { versao_id: version } : {}) };
+  const status = version ? await sendToApproval(ctx, f.item_id, version) : null;
+  return { arquivo_id: f.id, nome: f.name, ...(version ? { versao_id: version, status } : {}) };
+}
+/** Versão final entregue pela IA: o criativo vai sozinho para "Aguardando aprovação" e os administradores são avisados. */
+async function sendToApproval(ctx: Ctx, itemId: string, versionId: unknown): Promise<string> {
+  const item = await one(ctx.db.from('demand_items').select('status').eq('id', itemId), 'Criativo');
+  // Criativo cancelado fica como está; versão que já foi revisada não volta para a fila se o envio for repetido.
+  const reviews = await get(ctx.db.from('creative_reviews').select('id').eq('version_id', versionId).limit(1)) as unknown[];
+  if (item.status === 'Cancelado' || item.status === 'Aguardando aprovação' || reviews.length) return item.status;
+  return (await one(ctx.db.from('demand_items').update({ status: 'Aguardando aprovação' }).eq('id', itemId).select('status'), 'Criativo')).status;
 }
 async function storeFile(ctx: Ctx, a: any, name: string, bytes: Uint8Array) {
   const saved = await registerFile(ctx, a, name, bytes.length);
@@ -755,7 +764,7 @@ export const tools: Tool[] = [
   T('editar_performance', 'Editar resultado', 'write', 'Altera um lançamento. archived: true tira dos resultados.', { id: id('do lançamento'), ...partial(perfFields) }, async (a, { db }) => savePerformance(db, merge(await one(db.from('performance_daily').select('*').eq('id', a.id), 'Lançamento'), a))),
 
   // ---------- Arquivos ----------
-  T('enviar_arquivo', 'Enviar arquivo', 'write', 'Guarda um arquivo a partir de um link https público (até 50 MB) ou de um texto. Formatos: MP4, MOV, JPG, PNG, WEBP, PDF, TXT, DOCX. Com purpose final e item_id, cria uma nova versão do criativo.', { ...target, url: z.url().optional().describe('Link direto do arquivo'), texto: z.string().max(200_000).optional().describe('Conteúdo para salvar como .txt'), nome: str('Nome com extensão, ex.: video.mp4').optional() }, async (a, ctx) => {
+  T('enviar_arquivo', 'Enviar arquivo', 'write', 'Guarda um arquivo a partir de um link https público (até 50 MB) ou de um texto. Formatos: MP4, MOV, JPG, PNG, WEBP, PDF, TXT, DOCX. Com purpose final e item_id, cria uma nova versão do criativo e muda o status para Aguardando aprovação.', { ...target, url: z.url().optional().describe('Link direto do arquivo'), texto: z.string().max(200_000).optional().describe('Conteúdo para salvar como .txt'), nome: str('Nome com extensão, ex.: video.mp4').optional() }, async (a, ctx) => {
     if (!!a.url === (a.texto !== undefined)) throw new ToolError('Envie url ou texto, um dos dois.');
     if (a.texto !== undefined) return storeFile(ctx, a, `${(a.nome ?? 'texto').replace(/\.txt$/i, '')}.txt`, new TextEncoder().encode(a.texto));
     const f = await downloadPublicFile(a.url);
@@ -770,7 +779,7 @@ export const tools: Tool[] = [
     if (r.error) { await ctx.db.from('files').delete().eq('id', saved.id); throw new ToolError(r.error.message); }
     return { file_id: saved.id, metodo: 'PUT', endereco: r.data.signedUrl, content_type: saved.mime_type };
   }),
-  T('concluir_envio', 'Concluir envio de arquivo', 'write', 'Confirma o arquivo enviado com preparar_envio e cria a versão, quando for final.', { file_id: id('devolvido por preparar_envio') }, async (a, ctx) => finishFile(ctx, a.file_id)),
+  T('concluir_envio', 'Concluir envio de arquivo', 'write', 'Confirma o arquivo enviado com preparar_envio e, quando for final, cria a versão e muda o status para Aguardando aprovação.', { file_id: id('devolvido por preparar_envio') }, async (a, ctx) => finishFile(ctx, a.file_id)),
   T('excluir_arquivo', 'Excluir arquivo', 'delete', 'Exclui DEFINITIVAMENTE um anexo. Versões finais saem com excluir_versao.', { id: id('do arquivo') }, async (a, ctx) => removeFiles(ctx, await get(ctx.db.rpc('delete_file', { target_file: a.id })))),
 
   T('limpar_arquivos_orfaos', 'Limpar arquivos órfãos', 'delete', 'Apaga do armazenamento os arquivos que não pertencem mais a nenhum registro do sistema (sobras com mais de 1 hora).', {}, async (_a, ctx) => {
