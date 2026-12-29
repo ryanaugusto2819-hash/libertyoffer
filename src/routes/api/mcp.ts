@@ -15,7 +15,11 @@ export const Route = createFileRoute('/api/mcp')({ server: { handlers: {
     const { removeStored } = await import('@/lib/storage-cleanup.server');
     let who: Awaited<ReturnType<typeof authenticate>>;
     try { who = await authenticate(request); } catch (e) { console.error('[mcp] login', e); return error(-32000, 'Não foi possível abrir a sessão do MCP.', 500); }
-    if (!who) return error(-32001, 'Não autorizado. Use uma chave criada em Configurações > MCP.', 401);
+    if (!who) {
+      const r = error(-32001, 'Não autorizado. Conecte com login ou use uma chave criada em Configurações > MCP.', 401);
+      r.headers.set('WWW-Authenticate', `Bearer resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource/api/mcp"`);
+      return r;
+    }
     const body = await request.json().catch(() => undefined);
     if (body === undefined) return error(-32700, 'JSON inválido.', 400);
     const { userId, token, keyId } = who;

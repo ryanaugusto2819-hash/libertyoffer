@@ -428,6 +428,10 @@ export type Database = {
           name: string
           prefix: string
           revoked_at: string | null
+          client_id: string | null
+          expires_at: string | null
+          refresh_hash: string | null
+          refresh_expires_at: string | null
           user_id: string
         }
         Insert: {
@@ -438,6 +442,10 @@ export type Database = {
           name: string
           prefix: string
           revoked_at?: string | null
+          client_id?: string | null
+          expires_at?: string | null
+          refresh_hash?: string | null
+          refresh_expires_at?: string | null
           user_id: string
         }
         Update: {
@@ -448,6 +456,10 @@ export type Database = {
           name?: string
           prefix?: string
           revoked_at?: string | null
+          client_id?: string | null
+          expires_at?: string | null
+          refresh_hash?: string | null
+          refresh_expires_at?: string | null
           user_id?: string
         }
         Relationships: []

@@ -42,8 +42,8 @@ export async function authenticate(request: Request): Promise<{ userId: string; 
   const secret = /^bearer /i.test(header) ? header.slice(7).trim() : (request.headers.get('x-api-key') ?? '').trim();
   if (!secret) return null;
   if (secret.startsWith(KEY_PREFIX)) {
-    const { data: key } = await supabaseAdmin.from('mcp_keys').select('id,user_id').eq('key_hash', hashKey(secret)).is('revoked_at', null).maybeSingle();
-    if (!key) return null;
+    const { data: key } = await supabaseAdmin.from('mcp_keys').select('id,user_id,expires_at').eq('key_hash', hashKey(secret)).is('revoked_at', null).maybeSingle();
+    if (!key || (key.expires_at && new Date(key.expires_at) < new Date())) return null;
     // Quem perdeu a função de administrador perde também o MCP.
     const role = await supabaseAdmin.from('user_roles').select('role').eq('user_id', key.user_id).eq('role', 'admin').maybeSingle();
     if (!role.data) return null;

@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as ConectarRouteImport } from './routes/conectar'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known/oauth-authorization-server'
 import { Route as AuthenticatedAprovacoesRouteImport } from './routes/_authenticated/aprovacoes'
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
 import { Route as AuthenticatedCriativosRouteImport } from './routes/_authenticated/criativos'
@@ -26,15 +28,19 @@ import { Route as AuthenticatedProducaoRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedPublicacaoRouteImport } from './routes/_authenticated/publicacao'
 import { Route as AuthenticatedSpyRouteImport } from './routes/_authenticated/spy'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
+import { Route as DotwellKnownOauthProtectedResourceIndexRouteImport } from './routes/[.]well-known/oauth-protected-resource.index'
 import { Route as AuthenticatedDemandasIndexRouteImport } from './routes/_authenticated/demandas.index'
 import { Route as AuthenticatedDemandasIdRouteImport } from './routes/_authenticated/demandas.$id'
 import { Route as AuthenticatedOfertasIndexRouteImport } from './routes/_authenticated/ofertas.index'
 import { Route as AuthenticatedOfertasIdRouteImport } from './routes/_authenticated/ofertas.$id'
 import { Route as AuthenticatedSpyIndexRouteImport } from './routes/_authenticated/spy.index'
 import { Route as AuthenticatedSpyIdRouteImport } from './routes/_authenticated/spy.$id'
+import { Route as ApiOauthRegisterRouteImport } from './routes/api/oauth/register'
+import { Route as ApiOauthTokenRouteImport } from './routes/api/oauth/token'
 import { Route as ApiSpyCoverIdRouteImport } from './routes/api/spy-cover/$id'
 import { Route as ApiSpyLibraryVideoIdRouteImport } from './routes/api/spy-library-video/$id'
 import { Route as ApiSpyTranscriptionIdRouteImport } from './routes/api/spy-transcription/$id'
+import { Route as DotwellKnownOauthProtectedResourceApiMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource.api.mcp'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -50,11 +56,22 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConectarRoute = ConectarRouteImport.update({
+  id: '/conectar',
+  path: '/conectar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedAprovacoesRoute = AuthenticatedAprovacoesRouteImport.update({
   id: '/aprovacoes',
   path: '/aprovacoes',
@@ -123,6 +140,12 @@ const ApiMcpRoute = ApiMcpRouteImport.update({
   path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceIndexRoute =
+  DotwellKnownOauthProtectedResourceIndexRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/',
+    path: '/.well-known/oauth-protected-resource/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedDemandasIndexRoute =
   AuthenticatedDemandasIndexRouteImport.update({
     id: '/',
@@ -155,6 +178,16 @@ const AuthenticatedSpyIdRoute = AuthenticatedSpyIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => AuthenticatedSpyRoute,
 } as any)
+const ApiOauthRegisterRoute = ApiOauthRegisterRouteImport.update({
+  id: '/api/oauth/register',
+  path: '/api/oauth/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthTokenRoute = ApiOauthTokenRouteImport.update({
+  id: '/api/oauth/token',
+  path: '/api/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSpyCoverIdRoute = ApiSpyCoverIdRouteImport.update({
   id: '/api/spy-cover/$id',
   path: '/api/spy-cover/$id',
@@ -170,11 +203,19 @@ const ApiSpyTranscriptionIdRoute = ApiSpyTranscriptionIdRouteImport.update({
   path: '/api/spy-transcription/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceApiMcpRoute =
+  DotwellKnownOauthProtectedResourceApiMcpRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/api/mcp',
+    path: '/.well-known/oauth-protected-resource/api/mcp',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/conectar': typeof ConectarRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/aprovacoes': typeof AuthenticatedAprovacoesRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/criativos': typeof AuthenticatedCriativosRoute
@@ -191,17 +232,23 @@ export interface FileRoutesByFullPath {
   '/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
   '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/demandas/': typeof AuthenticatedDemandasIndexRoute
   '/ofertas/': typeof AuthenticatedOfertasIndexRoute
   '/spy/': typeof AuthenticatedSpyIndexRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/conectar': typeof ConectarRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/aprovacoes': typeof AuthenticatedAprovacoesRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/criativos': typeof AuthenticatedCriativosRoute
@@ -215,19 +262,25 @@ export interface FileRoutesByTo {
   '/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/spy/$id': typeof AuthenticatedSpyIdRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
   '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/demandas': typeof AuthenticatedDemandasIndexRoute
   '/ofertas': typeof AuthenticatedOfertasIndexRoute
   '/spy': typeof AuthenticatedSpyIndexRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/conectar': typeof ConectarRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/_authenticated/aprovacoes': typeof AuthenticatedAprovacoesRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/_authenticated/criativos': typeof AuthenticatedCriativosRoute
@@ -244,19 +297,25 @@ export interface FileRoutesById {
   '/_authenticated/demandas/$id': typeof AuthenticatedDemandasIdRoute
   '/_authenticated/ofertas/$id': typeof AuthenticatedOfertasIdRoute
   '/_authenticated/spy/$id': typeof AuthenticatedSpyIdRoute
+  '/api/oauth/register': typeof ApiOauthRegisterRoute
+  '/api/oauth/token': typeof ApiOauthTokenRoute
   '/api/spy-cover/$id': typeof ApiSpyCoverIdRoute
   '/api/spy-library-video/$id': typeof ApiSpyLibraryVideoIdRoute
   '/api/spy-transcription/$id': typeof ApiSpyTranscriptionIdRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/_authenticated/demandas/': typeof AuthenticatedDemandasIndexRoute
   '/_authenticated/ofertas/': typeof AuthenticatedOfertasIndexRoute
   '/_authenticated/spy/': typeof AuthenticatedSpyIndexRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/auth'
+    | '/conectar'
     | '/reset-password'
+    | '/.well-known/oauth-authorization-server'
     | '/aprovacoes'
     | '/configuracoes'
     | '/criativos'
@@ -273,17 +332,23 @@ export interface FileRouteTypes {
     | '/demandas/$id'
     | '/ofertas/$id'
     | '/spy/$id'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/api/spy-cover/$id'
     | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
+    | '/.well-known/oauth-protected-resource/'
     | '/demandas/'
     | '/ofertas/'
     | '/spy/'
+    | '/.well-known/oauth-protected-resource/api/mcp'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
+    | '/conectar'
     | '/reset-password'
+    | '/.well-known/oauth-authorization-server'
     | '/aprovacoes'
     | '/configuracoes'
     | '/criativos'
@@ -297,18 +362,24 @@ export interface FileRouteTypes {
     | '/demandas/$id'
     | '/ofertas/$id'
     | '/spy/$id'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/api/spy-cover/$id'
     | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
+    | '/.well-known/oauth-protected-resource'
     | '/demandas'
     | '/ofertas'
     | '/spy'
+    | '/.well-known/oauth-protected-resource/api/mcp'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/conectar'
     | '/reset-password'
+    | '/.well-known/oauth-authorization-server'
     | '/_authenticated/aprovacoes'
     | '/_authenticated/configuracoes'
     | '/_authenticated/criativos'
@@ -325,23 +396,33 @@ export interface FileRouteTypes {
     | '/_authenticated/demandas/$id'
     | '/_authenticated/ofertas/$id'
     | '/_authenticated/spy/$id'
+    | '/api/oauth/register'
+    | '/api/oauth/token'
     | '/api/spy-cover/$id'
     | '/api/spy-library-video/$id'
     | '/api/spy-transcription/$id'
+    | '/.well-known/oauth-protected-resource/'
     | '/_authenticated/demandas/'
     | '/_authenticated/ofertas/'
     | '/_authenticated/spy/'
+    | '/.well-known/oauth-protected-resource/api/mcp'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ConectarRoute: typeof ConectarRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
   ApiMcpRoute: typeof ApiMcpRoute
+  ApiOauthRegisterRoute: typeof ApiOauthRegisterRoute
+  ApiOauthTokenRoute: typeof ApiOauthTokenRoute
   ApiSpyCoverIdRoute: typeof ApiSpyCoverIdRoute
   ApiSpyLibraryVideoIdRoute: typeof ApiSpyLibraryVideoIdRoute
   ApiSpyTranscriptionIdRoute: typeof ApiSpyTranscriptionIdRoute
+  DotwellKnownOauthProtectedResourceIndexRoute: typeof DotwellKnownOauthProtectedResourceIndexRoute
+  DotwellKnownOauthProtectedResourceApiMcpRoute: typeof DotwellKnownOauthProtectedResourceApiMcpRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -367,11 +448,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/conectar': {
+      id: '/conectar'
+      path: '/conectar'
+      fullPath: '/conectar'
+      preLoaderRoute: typeof ConectarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/aprovacoes': {
@@ -465,6 +560,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-protected-resource/': {
+      id: '/.well-known/oauth-protected-resource/'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource/'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/demandas/': {
       id: '/_authenticated/demandas/'
       path: '/'
@@ -507,6 +609,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSpyIdRouteImport
       parentRoute: typeof AuthenticatedSpyRoute
     }
+    '/api/oauth/register': {
+      id: '/api/oauth/register'
+      path: '/api/oauth/register'
+      fullPath: '/api/oauth/register'
+      preLoaderRoute: typeof ApiOauthRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/token': {
+      id: '/api/oauth/token'
+      path: '/api/oauth/token'
+      fullPath: '/api/oauth/token'
+      preLoaderRoute: typeof ApiOauthTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/spy-cover/$id': {
       id: '/api/spy-cover/$id'
       path: '/api/spy-cover/$id'
@@ -526,6 +642,13 @@ declare module '@tanstack/react-router' {
       path: '/api/spy-transcription/$id'
       fullPath: '/api/spy-transcription/$id'
       preLoaderRoute: typeof ApiSpyTranscriptionIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource/api/mcp': {
+      id: '/.well-known/oauth-protected-resource/api/mcp'
+      path: '/.well-known/oauth-protected-resource/api/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -609,11 +732,20 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ConectarRoute: ConectarRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
   ApiMcpRoute: ApiMcpRoute,
+  ApiOauthRegisterRoute: ApiOauthRegisterRoute,
+  ApiOauthTokenRoute: ApiOauthTokenRoute,
   ApiSpyCoverIdRoute: ApiSpyCoverIdRoute,
   ApiSpyLibraryVideoIdRoute: ApiSpyLibraryVideoIdRoute,
   ApiSpyTranscriptionIdRoute: ApiSpyTranscriptionIdRoute,
+  DotwellKnownOauthProtectedResourceIndexRoute:
+    DotwellKnownOauthProtectedResourceIndexRoute,
+  DotwellKnownOauthProtectedResourceApiMcpRoute:
+    DotwellKnownOauthProtectedResourceApiMcpRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
