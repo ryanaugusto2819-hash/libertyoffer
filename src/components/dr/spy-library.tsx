@@ -1,13 +1,13 @@
 // Aba "Biblioteca" da oferta SPY: páginas, anúncios ativos com capa e vídeo (tocados direto da Meta) e histórico diário.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { CalendarClock, ChevronDown, Download, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
+import { CalendarClock, ChevronDown, Copy, Download, FileText, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { getSpyLibrary, VALIDADO_POR_DIA, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
+import { getSpyLibrary, transcribeSpyLibraryAd, VALIDADO_POR_DIA, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
 import { Button } from '@/components/ui/button';
-import { Empty, errorMessage } from './common';
+import { Empty, Modal, errorMessage } from './common';
 
 
 export function daysRunning(ad: Pick<SpyLibraryAd, 'started_on' | 'ended_on'>): number | null {
@@ -82,6 +82,25 @@ function Audience({ aud }: { aud: SpyAudience }) {
   </div>;
 }
 
+// Transcrição do vídeo: cria na primeira vez, depois só abre o texto salvo.
+function TranscriptButton({ ad }: { ad: SpyLibraryAd }) {
+  const run = useServerFn(transcribeSpyLibraryAd); const qc = useQueryClient();
+  const [text, setText] = useState(ad.transcript ?? ''); const [busy, setBusy] = useState(false); const [open, setOpen] = useState(false);
+  const click = async () => {
+    if (text) { setOpen(true); return; }
+    setBusy(true);
+    try { const r = await run({ data: { id: ad.id } }); setText(r.text); setOpen(true); void qc.invalidateQueries({ queryKey: ['spy-library'] }); }
+    catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  };
+  return <>
+    <Button size="sm" variant={text ? 'secondary' : 'default'} disabled={busy} onClick={click}>{busy ? <LoaderCircle className="animate-spin" /> : <FileText />}{busy ? 'Transcrevendo…' : text ? 'Ver transcrição' : 'Transcrever criativo'}</Button>
+    <Modal open={open} onOpenChange={setOpen} title="Transcrição do criativo" description={`Anúncio ${ad.library_ad_id}`}>
+      <p className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap rounded-xl border bg-muted/40 p-4 text-sm leading-relaxed">{text}</p>
+      <div className="mt-3 flex justify-end"><Button size="sm" onClick={async () => { try { await navigator.clipboard.writeText(text); toast.success('Transcrição copiada'); } catch { toast.error('Não foi possível copiar'); } }}><Copy />Copiar texto</Button></div>
+    </Modal>
+  </>;
+}
+
 function AdCard({ ad }: { ad: SpyLibraryAd }) {
   const [playing, setPlaying] = useState(''); const [loading, setLoading] = useState(false); const [playError, setPlayError] = useState(''); const [broken, setBroken] = useState(false);
   const play = async () => {
@@ -148,6 +167,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
         <MessageCircle size={13} className="text-emerald-500" />{ad.cta_text || 'Botão'}{ad.title ? <span className="muted">· {ad.title}</span> : null}
       </div>}
       {/* Ações */}
+      {ad.video_url && <TranscriptButton ad={ad} />}
       <div className="grid grid-cols-[1fr_auto] gap-2">
         {(ad.video_url || ad.cover_url) ? <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await downloadCreative(ad); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); } }}>{busy ? <LoaderCircle className="animate-spin" /> : <Download />}Baixar criativo</Button> : <span />}
         <a href={libraryLink} target="_blank" rel="noreferrer" title="Ver na Biblioteca" className="inline-flex items-center justify-center gap-1 rounded-md border px-3 text-xs hover:bg-muted">Biblioteca<ExternalLink size={12} /></a>

@@ -7,7 +7,7 @@ export type SpyLibraryAd = {
   id: string; page_id: string; library_ad_id: string; title: string; snapshot_url: string; started_on: string | null; ended_on: string | null;
   active: boolean; is_origin: boolean; body_text: string; cta_text: string; link_url: string; display_format: string; platforms: string[];
   impressions_text: string; impressions_index: number | null; cover_url: string; video_url: string; variations: number | null; last_seen_at: string | null;
-  reach: number | null; demographics: SpyAudience;
+  reach: number | null; demographics: SpyAudience; transcript: string | null;
 };
 export type SpyAudience = { genero?: string; idade_min?: number | null; idade_max?: number | null; locais?: { nome: string; tipo: string; excluido: boolean }[]; alcance_por_idade?: { faixa: string; homens: number | null; mulheres: number | null; outros: number | null }[] };
 export type SpyLibraryPage = { page_id: string; page_name: string; library_url: string; active_ads: number | null; currency: string; updated_at: string };
@@ -17,11 +17,26 @@ export const getSpyLibrary = createServerFn({ method: 'GET' }).middleware([requi
   const s = context.supabase as any;  // tabelas novas, lidas sem tipo gerado
   const [pages, ads, daily] = await Promise.all([
     s.from('spy_offer_pages').select('page_id,page_name,library_url,active_ads,currency,updated_at').eq('spy_offer_id', data.id).order('active_ads', { ascending: false, nullsFirst: false }),
-    s.from('spy_library_ads').select('id,page_id,library_ad_id,title,snapshot_url,started_on,ended_on,active,is_origin,body_text,cta_text,link_url,display_format,platforms,impressions_text,impressions_index,cover_url,video_url,variations,last_seen_at,reach,demographics').eq('spy_offer_id', data.id).order('started_on', { ascending: true, nullsFirst: false }).limit(500),
+    s.from('spy_library_ads').select('id,page_id,library_ad_id,title,snapshot_url,started_on,ended_on,active,is_origin,body_text,cta_text,link_url,display_format,platforms,impressions_text,impressions_index,cover_url,video_url,variations,last_seen_at,reach,demographics,transcript').eq('spy_offer_id', data.id).order('started_on', { ascending: true, nullsFirst: false }).limit(500),
     s.from('spy_offer_daily').select('day,active_ads,pages').eq('spy_offer_id', data.id).order('day', { ascending: false }).limit(60),
   ]);
   for (const r of [pages, ads, daily]) if (r.error) throw new Error(r.error.message);
   return { pages: pages.data as SpyLibraryPage[], ads: ads.data as SpyLibraryAd[], daily: daily.data as SpyLibraryDay[] };
+});
+
+// Transcreve o vídeo de um anúncio e guarda o texto nele.
+export const transcribeSpyLibraryAd = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(v => z.object({ id: z.string().uuid() }).parse(v)).handler(async ({ data, context }) => {
+  const s = context.supabase as any;
+  const roles = await s.from('user_roles').select('role').eq('user_id', context.userId);
+  if (roles.error) throw new Error(roles.error.message);
+  if (!(roles.data as { role: string }[]).some(r => r.role === 'admin' || r.role === 'spy')) throw new Error('Só administradores e a equipe de SPY podem transcrever.');
+  const ad = await s.from('spy_library_ads').select('id,library_ad_id,video_url,transcript').eq('id', data.id).single();
+  if (ad.error) throw new Error(ad.error.message);
+  if (ad.data.transcript) return { text: ad.data.transcript as string };
+  const { transcribeLibraryAd } = await import('./library-transcript.server');
+  const r = await transcribeLibraryAd(s, ad.data);
+  if (r.motivo) throw new Error(r.motivo[0]!.toUpperCase() + r.motivo.slice(1) + '.');
+  return { text: r.text };
 });
 
 // Resumo de cada oferta para os cards da Central de SPY: capa do anúncio de origem, tempo ativa, anúncios e alcance.

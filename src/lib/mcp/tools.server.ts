@@ -476,22 +476,10 @@ export const tools: Tool[] = [
     return { filtro: r.data?.value ?? { ativo: false, criterios: '' } };
   }),
   T('transcrever_anuncio_spy', 'Transcrever anúncio da Biblioteca', 'write', 'Transcreve o áudio do vídeo de um anúncio da Biblioteca (guarda a transcrição; não cobra de novo).', { library_ad_id: z.string().regex(/^\d+$/) }, async (a, { db }) => {
-    const ad = await one(db.from('spy_library_ads').select('id,video_url,transcript').eq('library_ad_id', a.library_ad_id), 'Anúncio');
+    const ad = await one(db.from('spy_library_ads').select('id,library_ad_id,video_url,transcript').eq('library_ad_id', a.library_ad_id), 'Anúncio');
     if (ad.transcript) return { transcricao: ad.transcript, reaproveitada: true };
-    if (!ad.video_url) return { transcricao: '', motivo: 'anúncio sem vídeo' };
-    const apiKey = process.env['OPENAI_API_KEY']?.replace(/\s+/g, '');
-    if (!apiKey) throw new ToolError('A chave de IA não está configurada.');
-    const video = await fetch(ad.video_url);
-    if (!video.ok) throw new ToolError('O link do vídeo venceu; ele é renovado na atualização diária da Biblioteca.');
-    const blob = await video.blob();
-    if (blob.size > 20 * 1024 * 1024) return { transcricao: '', motivo: 'vídeo maior que 20 MB' };
-    const { transcribe } = await import('../ai/transcribe.server');
-    const r = await transcribe({ baseURL: 'https://api.openai.com', apiKey, model: 'gpt-transcribe', maxFileBytes: 20 * 1024 * 1024, audioOnly: false }, new File([blob], `${a.library_ad_id}.mp4`, { type: 'video/mp4' }), { buffered: true });
-    const body = await r.json().catch(() => null) as { text?: string; error?: { message?: string } } | null;
-    if (!r.ok) throw new ToolError(body?.error?.message || `Transcrição falhou (${r.status}).`);
-    const text = (body?.text ?? '').trim();
-    await get(db.from('spy_library_ads').update({ transcript: text }).eq('id', ad.id).select('id'));
-    return { transcricao: text };
+    const { transcribeLibraryAd } = await import('../library-transcript.server');
+    try { const r = await transcribeLibraryAd(db, ad); return { transcricao: r.text, ...(r.motivo ? { motivo: r.motivo } : {}) }; } catch (e) { throw new ToolError(e instanceof Error ? e.message : 'Transcrição falhou.'); }
   }),
   T('registrar_filtro_spy', 'Registrar decisão do filtro da IA', 'write', 'Grava a decisão do pré-filtro numa oferta e no log: recusada vai para Recusadas; manual (link colado) é aprovada direto; aprovada/analise ficam Pendente.', {
     spy_offer_id: id('da oferta SPY'), decisao: z.enum(['aprovada', 'recusada', 'analise', 'manual']), categoria: z.string().max(200).default(''),
