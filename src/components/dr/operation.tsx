@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { FileText, Pill } from 'lucide-react';
+import { FileText, Library, Link2, Pill, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { setSpyOperation } from '@/lib/low-ticket.functions';
 import { OPERATIONS, type Operation } from '@/lib/low-ticket';
@@ -24,6 +24,17 @@ export function OperationTabs({ value, onChange, count }: { value: OperationFilt
 export function OperationBadge({ value }: { value: string }) {
   if (value !== 'low_ticket' && value !== 'nutra') return null;
   return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide text-white shadow ${value === 'nutra' ? 'bg-teal-600' : 'bg-violet-600'}`}>{value === 'nutra' ? <Pill size={12} /> : <FileText size={12} />}{value === 'nutra' ? 'NUTRA' : 'LOW TICKET'}</span>;
+}
+const ORIGENS: Record<string, [typeof Library, string, string]> = {
+  nativo: [Smartphone, 'Feed', 'Minerada pelo robô no feed do Instagram'],
+  biblioteca: [Library, 'Biblioteca', 'Minerada na Biblioteca de Anúncios'],
+  manual: [Link2, 'Link manual', 'Entrou por link ou cadastro feito à mão'],
+};
+/** De onde a oferta veio: feed (robô), Biblioteca de Anúncios ou link manual. */
+export function SourceBadge({ value, overImage = false }: { value: string; overImage?: boolean }) {
+  const o = ORIGENS[value]; if (!o) return null;
+  const [Icon, label, title] = o;
+  return <span title={title} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${overImage ? 'bg-black/60 text-white backdrop-blur' : 'border bg-card'}`}><Icon size={12} />{label}</span>;
 }
 export function SpyOperationControl({ offer, canWrite }: { offer: { id: string; name: string } & Record<string, any>; canWrite: boolean }) {
   const save = useServerFn(setSpyOperation); const qc = useQueryClient(); const [busy, setBusy] = useState(false);

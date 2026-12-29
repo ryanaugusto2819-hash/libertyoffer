@@ -17,7 +17,7 @@ import { SpyOfferInfoPanel } from './spy-info';
 import { SpyFilterButton } from './spy-filter';
 import { SpyNichesButton } from './spy-niches';
 import { SpyLowTicketButton } from './spy-low-ticket';
-import { OperationBadge, OperationTabs, SpyOperationControl, useOperationFilter, type OperationFilter } from './operation';
+import { OperationBadge, OperationTabs, SourceBadge, SpyOperationControl, useOperationFilter, type OperationFilter } from './operation';
 import { getSpyLibrarySummaries, type SpyOfferSummary } from '@/lib/spy-library.functions';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { fileUrl } from '@/lib/dr.functions';
@@ -195,7 +195,7 @@ export function SpyOffers() {
         <Link to="/spy/$id" params={{id:o.id}} className="relative block aspect-[4/3] overflow-hidden bg-muted [&_img]:h-full [&_img]:w-full [&_img]:object-cover [&_img]:transition-transform group-hover:[&_img]:scale-[1.03]">
           <SpyLibraryCover url={sum?.cover_url ?? ''} alt={`Anúncio de origem de ${o.name}`} fallback={fallback}/>
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/30" />
-          <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5"><ScaleBadge status={st} /><OperationBadge value={(o as any).operation} />
+          <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5"><ScaleBadge status={st} /><OperationBadge value={(o as any).operation} /><SourceBadge value={(o as any).source} overImage />
             {!!sum?.validated_ads && <span className="relative inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(249,115,22,0.85)]"><span className="absolute inset-0 animate-ping rounded-full bg-orange-500/50" /><Zap size={12} className="relative" /><span className="relative">{sum.validated_ads} VALIDADO{sum.validated_ads === 1 ? '' : 'S'}</span></span>}</div>
           <span className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur group-hover:bg-primary"><ArrowUpRight size={15} /></span>
           <div className="absolute inset-x-3 bottom-3"><h3 className="truncate text-lg font-semibold text-white drop-shadow">{o.name}</h3>
@@ -229,7 +229,7 @@ export function SpyOfferDetail({ id }: { id: string }) {
       setBusy(true); try { await save({ data: spyOfferSchema.parse({ ...offer, archived: !offer.archived }) }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); toast.success(offer.archived ? 'Oferta restaurada' : 'Oferta arquivada'); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
     }}><Archive /></Button>{admin&&<Button variant="ghost" size="icon" title="Excluir oferta SPY" aria-label="Excluir oferta SPY" onClick={()=>setDeleteOpen(true)}><Trash2/></Button>}</>} />
     <SeenOnOpen id={offer.id} />
-    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
+    <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={(offer as any).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
       if (!window.confirm('Mover esta oferta para Ofertas com o status Em Teste? Os anúncios e anexos serão preservados.')) return;
       try { const r = await moveToOffers({ data: { id: offer.id, status: 'Em teste' } }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); if (r.offerId) { await refreshWorkspace(qc, 'offers'); await navigate({ to: '/ofertas/$id', params: { id: r.offerId } }); } } catch (e) { toast.error(errorMessage(e)); }
     }}><ArrowUpRight />Mover para Ofertas</Button>}</div>
