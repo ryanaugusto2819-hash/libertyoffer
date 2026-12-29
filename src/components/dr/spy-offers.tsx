@@ -13,6 +13,7 @@ import { spyOfferSchema, isSpyResearchOffer } from '@/lib/operations-schemas';
 import { offerStatuses } from '@/lib/dr-schemas';
 import { SpyLibraryPanel, daysRunning, CPM_REFERENCIA } from './spy-library';
 import { SpyFunnelPanel } from './spy-funnel';
+import { SpyCloneButton } from './spy-clone';
 import { SpyOfferInfoPanel } from './spy-info';
 import { SpyFilterButton } from './spy-filter';
 import { SpyNichesButton } from './spy-niches';
@@ -232,7 +233,7 @@ export function SpyOfferDetail({ id }: { id: string }) {
     <div className="mb-4 flex flex-wrap items-center gap-2"><SpyReviewControl offer={offer}/><SourceBadge value={(offer as any).source} /><SpyOperationControl offer={offer} canWrite={canWrite}/>{canWrite && !offer.operational_offer_id && <Button size="sm" variant="outline" onClick={async () => {
       if (!window.confirm('Mover esta oferta para Ofertas com o status Em Teste? Os anúncios e anexos serão preservados.')) return;
       try { const r = await moveToOffers({ data: { id: offer.id, status: 'Em teste' } }); await qc.invalidateQueries({ queryKey: ['operations', 'spy'] }); if (r.offerId) { await refreshWorkspace(qc, 'offers'); await navigate({ to: '/ofertas/$id', params: { id: r.offerId } }); } } catch (e) { toast.error(errorMessage(e)); }
-    }}><ArrowUpRight />Mover para Ofertas</Button>}</div>
+    }}><ArrowUpRight />Mover para Ofertas</Button>}{canWrite && <SpyCloneButton offerId={offer.id} />}</div>
     <div className="tabs-bar">{tabs.map(t => <Button variant="ghost" key={t} className={tab === t ? 'tab-active' : ''} onClick={() => setTab(t)}>{t}</Button>)}</div>
     {tab === 'Informações' ? <SpyOfferInfoPanel offer={offer} canWrite={canWrite} cover={<SpyCoverGenerator offerId={id} offerName={offer.name} current={cover} canGenerate={canWrite} onSaved={()=>refreshWorkspace(qc,'files')}/>} /> : tab === 'Biblioteca' ? <SpyLibraryPanel offerId={id} /> : tab === 'Fluxo do WhatsApp' ? <><SpyFunnelPanel offerId={id} /><section className="settings-section"><h2>Arquivos do fluxo</h2><FilePanel key={tab} spy_offer_id={id} spy_section="whatsapp_flow" label={tab} editable={canWrite} /></section></> : <section className="settings-section"><h2>{tab}</h2><FilePanel key={tab} spy_offer_id={id} spy_section={tab === 'Fluxo do WhatsApp' ? 'whatsapp_flow' : 'deliverables'} label={tab} editable={canWrite} /></section>}
     <SpyOfferForm key={offer.id} open={edit} setOpen={setEdit} offer={offer} />
