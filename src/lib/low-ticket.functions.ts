@@ -5,7 +5,8 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { LT_DEFAULT, pickKeywords, type LtConfig, type LtKeyword } from './low-ticket';
 
 export type LtRun = { id: string; origin: string; countries: string[]; sources: string[]; status: string; total: number; done: number; note: string; created_at: string; finished_at: string | null };
-export type LtLog = { id: string; run_id: string | null; term: string; country: string; ads_total: number; ads_seen: number; ads_whatsapp: number; pages_new: number; pages_low_ticket: number; pages_scaled: number; offers: number; cost_usd: number; note: string; created_at: string };
+export type LtLog = { id: string; run_id: string | null; term: string; country: string; ads_total: number; ads_seen: number; ads_whatsapp: number; pages_new: number; pages_low_ticket: number; pages_scaled: number; offers: number; cost_usd: number; note: string; created_at: string; audited: boolean; details: LtDetail[] };
+export type LtDetail = { produto: string; pagina: string; page_id: string; posicao: number; dias: number; anuncios: number; alcance: number | null; decisao: string; motivo: string };
 const pais = z.enum(['BR', 'MX']); const fonte = z.enum(['basica', 'inteligente']);
 const must = <T,>(r: { data: T; error: { message: string } | null }): NonNullable<T> => { if (r.error) throw new Error(r.error.message); return r.data as NonNullable<T>; };
 
@@ -24,6 +25,7 @@ export const saveLtConfig = createServerFn({ method: 'POST' }).middleware([requi
     diario: z.boolean(), paises: z.array(pais).min(1, 'Escolha pelo menos um país'), fontes: z.array(fonte).min(1, 'Escolha pelo menos um tipo de palavra'),
     termos_por_busca: z.coerce.number().int().min(1).max(60), max_anuncios: z.coerce.number().int().min(30).max(3000), br_alcance: z.coerce.number().int().min(0), br_inicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     mx_dias: z.coerce.number().int().min(0).max(365), mx_anuncios: z.coerce.number().int().min(1).max(500), gasto_dia_usd: z.coerce.number().min(0).max(50),
+    br_dias: z.coerce.number().int().min(0).max(90), palavras_por_rodada: z.coerce.number().int().min(1).max(60), intervalo_horas: z.coerce.number().min(0).max(24), conferir_palavras: z.coerce.number().int().min(0).max(100),
   }).parse(v))
   .handler(async ({ data, context }) => {
     must(await (context.supabase as any).from('spy_settings').upsert({ key: 'low_ticket', value: data, updated_at: new Date().toISOString(), updated_by: context.userId }).select('key').single());

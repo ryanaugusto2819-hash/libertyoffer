@@ -6,7 +6,7 @@ import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
 import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
 import { cleanSpyLink, detectSpyLinkKind, spyJobStatuses, spyLinkSchema } from '../spy-links';
 import { analyzeSpyScreen } from '../spy-vision.server';
-import { LT_DEFAULT, pickKeywords, type LtConfig, type LtKeyword } from '../low-ticket';
+import { LT_DEFAULT, pickKeywords, waitReason, type LtConfig, type LtKeyword } from '../low-ticket';
 
 const BUCKET = 'dr-files';
 const id = (what: string) => z.uuid().describe(`ID ${what}`);
@@ -28,13 +28,13 @@ async function one(q: any, what: string): Promise<any> {
   if (!row) throw new ToolError(`${what} não encontrado(a) ou sem acesso.`);
   return row;
 }
-const ltPages = z.array(z.object({ page_id: z.string().regex(/^\d+$/), page_name: z.string().max(200).default(''), decisao: z.enum(['low_ticket', 'descartada', 'sem_escala', 'sem_dados']), produto: z.string().max(200).default(''), motivo: z.string().max(300).default(''), alcance: z.int().min(0).nullable().default(null), anuncios: z.int().min(0).nullable().default(null), dias: z.int().min(0).nullable().default(null) }));
+const ltPages = z.array(z.object({ page_id: z.string().regex(/^\d+$/), page_name: z.string().max(200).default(''), decisao: z.enum(['low_ticket', 'descartada', 'sem_escala', 'sem_dados']), produto: z.string().max(200).default(''), motivo: z.string().max(300).default(''), alcance: z.int().min(0).nullable().default(null), anuncios: z.int().min(0).nullable().default(null), dias: z.int().min(0).nullable().default(null), rever_em_dias: z.number().min(0).max(120).optional() }));
 /** Guarda a decisão de cada página e quando vale olhar de novo. */
 async function saveLtPages(db: any, country: 'BR' | 'MX', pages: any[]) {
   const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   const recheck: Record<string, string | null> = { low_ticket: null, descartada: iso(60), sem_escala: iso(5), sem_dados: iso(0.1) };
   const rows = [...new Map(pages.map(p => [p.page_id, p])).values()];
-  for (let i = 0; i < rows.length; i += 500) await get(db.from('lt_pages').upsert(rows.slice(i, i + 500).map(p => ({ page_id: p.page_id, country, page_name: p.page_name, decision: p.decisao, product: p.produto, reason: p.motivo, reach: p.alcance, active_ads: p.anuncios, days: p.dias, recheck_at: recheck[p.decisao], updated_at: new Date().toISOString() })), { onConflict: 'page_id,country' }).select('page_id'));
+  for (let i = 0; i < rows.length; i += 500) await get(db.from('lt_pages').upsert(rows.slice(i, i + 500).map(p => ({ page_id: p.page_id, country, page_name: p.page_name, decision: p.decisao, product: p.produto, reason: p.motivo, reach: p.alcance, active_ads: p.anuncios, days: p.dias, recheck_at: p.rever_em_dias !== undefined ? iso(p.rever_em_dias) : recheck[p.decisao], updated_at: new Date().toISOString() })), { onConflict: 'page_id,country' }).select('page_id'));
 }
 /** Grava palavras inteligentes novas (sem repetir as que já existem no país). */
 async function addSmartKeywords(db: any, country: 'BR' | 'MX', terms: string[], note: string): Promise<number> {
@@ -586,12 +586,14 @@ export const tools: Tool[] = [
     const [cfg, kw, runs, log] = await Promise.all([
       db.from('spy_settings').select('value').eq('key', 'low_ticket').maybeSingle(), get<LtKeyword[]>(db.from('lt_keywords').select('*').limit(1000)),
       get<any[]>(db.from('lt_runs').select('*').order('created_at', { ascending: false }).limit(20)),
-      get<any[]>(db.from('lt_search_log').select('cost_usd').gte('created_at', new Date(Date.now() - 86_400_000).toISOString()).limit(1000)),
+      get<any[]>(db.from('lt_search_log').select('cost_usd,created_at').gte('created_at', new Date(Date.now() - 86_400_000).toISOString()).limit(1000)),
     ]);
     if (cfg.error) throw new ToolError(cfg.error.message);
     const config: LtConfig = { ...LT_DEFAULT, ...(cfg.data?.value ?? {}) };
     const gasto = log.reduce((s, l) => s + Number(l.cost_usd), 0);
     if (gasto >= config.gasto_dia_usd) return { termo: null, motivo: `limite de gasto do dia atingido (US$ ${gasto.toFixed(3)})` };
+    const espera = waitReason(config, log.map(l => l.created_at), new Date());
+    if (espera) return { termo: null, motivo: espera };
     let run = runs.find(r => r.status === 'rodando');
     if (!run) {
       const last = runs.find(r => r.origin === 'diaria');
@@ -602,20 +604,22 @@ export const tools: Tool[] = [
     }
     const next = (run.queue as string[]).map(q => kw.find(k => k.id === q)).find(Boolean);
     if (!next) { await get(db.from('lt_runs').update({ status: 'concluida', queue: [], finished_at: new Date().toISOString() }).eq('id', run.id).select('id')); return { termo: null }; }
-    return { config, busca: { id: run.id, feitas: run.done, total: run.total }, termo: { id: next.id, texto: next.term, pais: next.country }, gasto_24h: gasto };
+    // Supervisão: nas primeiras palavras o robô ainda lê 1.000 anúncios, para medir o que o limite menor deixaria para trás.
+    const conferidas = config.conferir_palavras ? (await get<any[]>(db.from('lt_search_log').select('id').eq('audited', true).limit(100))).length : 0;
+    return { config, conferir: conferidas < config.conferir_palavras, busca: { id: run.id, feitas: run.done, total: run.total }, termo: { id: next.id, texto: next.term, pais: next.country }, gasto_24h: gasto };
   }),
   T('paginas_low_ticket', 'Páginas já avaliadas (Low Ticket)', 'read', 'Das páginas informadas, devolve as que não precisam ser analisadas de novo: já decididas pela IA (e ainda no prazo) ou já cadastradas no SPY.', { pais: z.enum(['BR', 'MX']), page_ids: z.array(z.string().regex(/^\d+$/)).max(3000) }, async (a, { db }) => {
-    const pular = new Set<string>(); const reaproveitar: Record<string, string> = {}; const now = Date.now();
+    const cadastradas: string[] = []; const pular = new Set<string>(); const reaproveitar: Record<string, string> = {}; const now = Date.now();
     for (let i = 0; i < a.page_ids.length; i += 200) {
       const ids = a.page_ids.slice(i, i + 200);
       const [seen, known] = await Promise.all([get<any[]>(db.from('lt_pages').select('page_id,decision,product,recheck_at').eq('country', a.pais).in('page_id', ids)), get<any[]>(db.from('spy_offer_pages').select('page_id').in('page_id', ids))]);
-      known.forEach(p => pular.add(p.page_id));
+      known.forEach(p => { pular.add(p.page_id); cadastradas.push(p.page_id); });
       for (const p of seen) {
         if (!p.recheck_at || Date.parse(p.recheck_at) > now) pular.add(p.page_id);
         else if (p.decision === 'sem_escala' || p.decision === 'sem_dados') reaproveitar[p.page_id] = p.product; // a IA já disse que é low ticket: só mede a escala de novo
       }
     }
-    return { pular: [...pular], ja_low_ticket: reaproveitar };
+    return { pular: [...pular], ja_low_ticket: reaproveitar, cadastradas };
   }),
   T('registrar_termo_low_ticket', 'Registrar resultado de uma palavra (Low Ticket)', 'write', 'Usado pelo robô do PC: grava o resultado de uma palavra pesquisada, as decisões por página, o custo e as palavras novas que a IA descobriu, e avança a fila.', {
     busca_id: id('da busca'), termo_id: id('da palavra'), termo: z.string().max(80), pais: z.enum(['BR', 'MX']),
@@ -623,9 +627,10 @@ export const tools: Tool[] = [
     paginas_low_ticket: z.int().min(0).default(0), paginas_com_escala: z.int().min(0).default(0), ofertas: z.int().min(0).default(0), custo_usd: z.number().min(0).default(0), nota: z.string().max(1000).default(''), falhou: z.boolean().default(false),
     paginas: ltPages.max(3000).default([]),
     palavras_novas: z.array(z.string().min(2).max(80)).max(40).default([]),
+    conferida: z.boolean().default(false), detalhes: z.array(z.object({ produto: z.string().max(200).default(''), pagina: z.string().max(200).default(''), page_id: z.string().max(40), posicao: z.int().min(0), dias: z.int().min(0), anuncios: z.int().min(0), alcance: z.int().min(0).nullable().default(null), decisao: z.string().max(40), motivo: z.string().max(300).default('') })).max(300).default([]),
   }, async (a, { db }) => {
     await saveLtPages(db, a.pais, a.paginas);
-    await get(db.from('lt_search_log').insert({ run_id: a.busca_id, keyword_id: a.termo_id, term: a.termo, country: a.pais, ads_total: a.anuncios_total, ads_seen: a.anuncios_vistos, ads_whatsapp: a.anuncios_whatsapp, pages_new: a.paginas_novas, pages_low_ticket: a.paginas_low_ticket, pages_scaled: a.paginas_com_escala, offers: a.ofertas, cost_usd: a.custo_usd, note: a.nota }).select('id'));
+    await get(db.from('lt_search_log').insert({ run_id: a.busca_id, keyword_id: a.termo_id, term: a.termo, country: a.pais, ads_total: a.anuncios_total, ads_seen: a.anuncios_vistos, ads_whatsapp: a.anuncios_whatsapp, pages_new: a.paginas_novas, pages_low_ticket: a.paginas_low_ticket, pages_scaled: a.paginas_com_escala, offers: a.ofertas, cost_usd: a.custo_usd, note: a.nota, audited: a.conferida, details: a.detalhes }).select('id'));
     const [k, run] = await Promise.all([get<any>(db.from('lt_keywords').select('*').eq('id', a.termo_id).maybeSingle()), get<any>(db.from('lt_runs').select('*').eq('id', a.busca_id).maybeSingle())]);
     // Falha técnica (Biblioteca fora do ar) não conta contra a palavra.
     if (k && !a.falhou) await get(db.from('lt_keywords').update({ searches: k.searches + 1, ads_seen: k.ads_seen + a.anuncios_vistos, ads_whatsapp: k.ads_whatsapp + a.anuncios_whatsapp, pages_new: k.pages_new + a.paginas_novas, offers_found: k.offers_found + a.ofertas, last_search_at: new Date().toISOString() }).eq('id', k.id).select('id'));

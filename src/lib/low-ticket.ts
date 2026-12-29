@@ -4,9 +4,18 @@ export type Operation = keyof typeof OPERATIONS;
 /** Em Ofertas, a operação sai do tipo do produto: digital = Low Ticket, físico = Nutracêuticos. */
 export const operationOfProduct = (type: string): Operation => type === 'physical' ? 'nutra' : 'low_ticket';
 
-export type LtConfig = { diario: boolean; paises: ('BR' | 'MX')[]; fontes: ('basica' | 'inteligente')[]; termos_por_busca: number; max_anuncios: number; br_alcance: number; br_inicio: string; mx_dias: number; mx_anuncios: number; gasto_dia_usd: number };
-export const LT_DEFAULT: LtConfig = { diario: false, paises: ['BR', 'MX'], fontes: ['basica', 'inteligente'], termos_por_busca: 12, max_anuncios: 1000, br_alcance: 30000, br_inicio: '2026-10-22', mx_dias: 3, mx_anuncios: 3, gasto_dia_usd: 0.5 };
+export type LtConfig = { diario: boolean; paises: ('BR' | 'MX')[]; fontes: ('basica' | 'inteligente')[]; termos_por_busca: number; max_anuncios: number; br_alcance: number; br_inicio: string; mx_dias: number; mx_anuncios: number; gasto_dia_usd: number; br_dias: number; palavras_por_rodada: number; intervalo_horas: number; conferir_palavras: number };
+export const LT_DEFAULT: LtConfig = { diario: false, paises: ['BR', 'MX'], fontes: ['basica', 'inteligente'], termos_por_busca: 12, max_anuncios: 400, br_alcance: 30000, br_inicio: '2026-10-22', mx_dias: 3, mx_anuncios: 3, gasto_dia_usd: 0.5, br_dias: 7, palavras_por_rodada: 2, intervalo_horas: 3, conferir_palavras: 0 };
 export type LtKeyword = { id: string; term: string; country: 'BR' | 'MX'; source: 'basica' | 'inteligente'; months: number[]; active: boolean; note: string; searches: number; ads_seen: number; ads_whatsapp: number; pages_new: number; offers_found: number; last_search_at: string | null; created_at: string };
+
+/** Por que o robô deve esperar agora: poucas palavras por rodada, espaçadas, e nada perto da meia-noite de Brasília. Vazio = pode ir. */
+export function waitReason(c: LtConfig, searchesAt: string[], now: Date): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Sao_Paulo' }).format(now));
+  if (hour === 23 || hour < 1) return 'perto da meia-noite a Biblioteca pode mostrar páginas vazias; volta à 1h';
+  const recent = searchesAt.map(Date.parse).filter(t => now.getTime() - t < c.intervalo_horas * 3_600_000).sort((a, b) => a - b);
+  if (c.intervalo_horas > 0 && recent.length >= c.palavras_por_rodada) return `${c.palavras_por_rodada} palavras a cada ${c.intervalo_horas} h`;
+  return '';
+}
 
 const DAY = 86_400_000;
 /** Escolhe as palavras da rodada: 2/3 as que mais rendem ofertas, 1/3 novas ou há mais tempo sem busca.
