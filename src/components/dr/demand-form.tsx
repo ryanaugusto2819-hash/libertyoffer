@@ -3,13 +3,13 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { AlertCircle, Check, ChevronDown, Copy, FileVideo, Film, Layers, Languages, LoaderCircle, Mic, Package, Plus, Scissors, Sparkles, Tag, Trash2, Wand2, X, Zap, type LucideIcon } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Copy, FileVideo, Film, Layers, Languages, LoaderCircle, Mic, Package, Plus, Scissors, Sparkles, Trash2, Wand2, X, Zap, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { supabase } from '@/integrations/supabase/client';
-import { KEEP, SCRIPTS, TASKS, VOICES, briefMissing, briefTasks, emptyBrief, languageOf, offerPrice, readBrief, type AiBrief, type BriefTask, type KeepKey } from '@/lib/ai-brief';
+import { AD_FORMATS, COPY_HINT, FIDELITY, KEEP, TASKS, VOICES, briefMissing, briefTasks, emptyBrief, languageOf, offerPrice, readBrief, usesFidelity, type AiBrief, type BriefTask, type Fidelity, type KeepKey } from '@/lib/ai-brief';
 import { saveDemand } from '@/lib/dr.functions';
 import { demandSchema, type ItemInput } from '@/lib/dr-schemas';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
@@ -74,6 +74,8 @@ export function ItemFields({ item, set, files, setFiles, start = 1, showName = t
         className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-colors ${on ? 'border-primary bg-primary/10' : 'bg-card hover:border-primary/50'}`}>
         <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}><Icon size={17} /></span>
         <span className="min-w-0"><span className="block text-sm font-semibold leading-tight">{TASKS[t].title}</span><span className="muted mt-0.5 block text-xs leading-snug">{TASKS[t].text}</span></span></button>; })}</div>
+      {usesFidelity(b.task) && <div className="field"><span>Quanto deve parecer com a referência?</span><div className="grid gap-2 sm:grid-cols-3">{(Object.keys(FIDELITY) as Fidelity[]).map(k => <button key={k} type="button" aria-pressed={b.fidelity === k} onClick={() => brief({ fidelity: k })} className={`rounded-xl border p-3 text-left transition-colors ${b.fidelity === k ? 'border-primary bg-primary/10' : 'bg-card hover:border-primary/50'}`}><span className="block text-sm font-semibold">{FIDELITY[k].title}</span><span className="muted mt-0.5 block text-xs leading-snug">{FIDELITY[k].text}</span></button>)}</div></div>}
+      {b.task !== 'traduzir' && b.task !== 'gancho' && <div className="field"><span>Formato do anúncio</span><Pills label="Formato do anúncio" value={b.ad_format} options={[['', 'A IA decide'] as const, ...AD_FORMATS.map(f => [f, f] as const)]} onChange={ad_format => brief({ ad_format })} /></div>}
     </Section>
 
     <Section n={start + 1} title="Vídeos" hint="A referência mostra o estilo. O material é o que pode aparecer no seu anúncio.">
@@ -86,7 +88,11 @@ export function ItemFields({ item, set, files, setFiles, start = 1, showName = t
         <div className="flex flex-wrap gap-1.5">{(Object.entries(KEEP) as [KeepKey, string][]).map(([k, l]) => { const on = b.keep.includes(k); return <button key={k} type="button" aria-pressed={on} onClick={() => brief({ keep: on ? b.keep.filter(x => x !== k) : [...b.keep, k] })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${on ? 'border-primary bg-primary/15 text-primary' : 'bg-card text-muted-foreground hover:text-foreground'}`}>{on && <Check size={12} />}{l}</button>; })}</div></div>}
     </Section>
 
-    <Section n={start + 2} title="Preço e país">
+    <Section n={start + 2} title={b.task === 'gancho' ? 'Copy dos ganchos' : 'Copy'} hint={COPY_HINT[b.task ?? 'referencia']}>
+      <CopyField label="Copy" value={item.copy} maxLength={10000} onChange={v => set({ ...item, copy: v })} placeholder={b.task === 'gancho' ? 'Um gancho por parágrafo' : 'Cole aqui a copy completa'} />
+    </Section>
+
+    <Section n={start + 3} title="Preço e país">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="field"><span>País do anúncio</span><Pills label="País" value={b.country} options={COUNTRIES.map(c => [c, c] as const)} onChange={country => set({ ...item, language: languageOf(country), ai_brief: { ...b, country } })} /></div>
         <Field label="Preço que aparece no anúncio"><Input maxLength={200} value={b.price} placeholder="Ex.: MXN $ 300" onChange={e => brief({ price: e.target.value })} /></Field>
@@ -96,23 +102,19 @@ export function ItemFields({ item, set, files, setFiles, start = 1, showName = t
     </Section>
 
     <div className="overflow-hidden rounded-xl border">
-      <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-3 bg-background/40 px-4 py-3.5 text-left hover:bg-muted/50 sm:px-5"><Wand2 size={16} className="text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Mais opções</span><span className="muted block text-xs">Roteiro, voz, formato e instruções. Já vem com um padrão.</span></span><ChevronDown size={17} className={`muted transition-transform ${more ? 'rotate-180' : ''}`} /></button>
+      <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex w-full items-center gap-3 bg-background/40 px-4 py-3.5 text-left hover:bg-muted/50 sm:px-5"><Wand2 size={16} className="text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Mais opções</span><span className="muted block text-xs">Voz, entrega e instruções. Já vem com um padrão.</span></span><ChevronDown size={17} className={`muted transition-transform ${more ? 'rotate-180' : ''}`} /></button>
       {more && <div className="grid gap-6 border-t p-4 sm:p-5">
-        <div className="grid gap-3"><p className="flex items-center gap-2 text-sm! font-semibold"><Tag size={15} className="text-primary" />Roteiro</p>
-          <Pills label="Roteiro" value={b.script} options={Object.entries(SCRIPTS) as [AiBrief['script'], string][]} onChange={script => brief({ script })} />
-          {b.script === 'meu' && <CopyField label="Seu roteiro" value={item.copy} maxLength={10000} onChange={v => set({ ...item, copy: v })} placeholder="Cole aqui o roteiro completo" />}
-          <Field label="Gancho (opcional)"><Input value={item.hook} maxLength={1000} placeholder="A primeira frase do anúncio" onChange={e => set({ ...item, hook: e.target.value })} /></Field>
-          <div className="grid gap-3 sm:grid-cols-2"><Field label="Precisa aparecer"><Textarea rows={3} maxLength={2000} value={b.must} onChange={e => brief({ must: e.target.value })} /></Field><Field label="Não pode aparecer"><Textarea rows={3} maxLength={2000} value={b.avoid} onChange={e => brief({ avoid: e.target.value })} /></Field></div></div>
         <div className="grid gap-3"><p className="flex items-center gap-2 text-sm! font-semibold"><Mic size={15} className="text-primary" />Voz</p>
           <Pills label="Voz" value={b.voice} options={Object.entries(VOICES) as [AiBrief['voice'], string][]} onChange={voice => brief({ voice })} />
           {b.voice === 'nova' && <Field label="Qual voz? (vazio = a IA escolhe)"><Input maxLength={120} value={b.voice_name} placeholder="Nome da voz no ElevenLabs ou como ela deve soar" onChange={e => brief({ voice_name: e.target.value })} /></Field>}</div>
         <div className="grid gap-3"><p className="flex items-center gap-2 text-sm! font-semibold"><FileVideo size={15} className="text-primary" />Entrega</p>
-          <div className="field"><span>Formato</span><Pills label="Formato" value={item.format ?? '9:16'} options={['9:16', '1:1', '4:5', '16:9', 'Imagem', 'Outro'].map(f => [f, f] as const)} onChange={format => set({ ...item, format })} /></div>
+          <div className="field"><span>Tamanho</span><Pills label="Formato" value={item.format ?? '9:16'} options={['9:16', '1:1', '4:5', '16:9', 'Imagem', 'Outro'].map(f => [f, f] as const)} onChange={format => set({ ...item, format })} /></div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Field label="Duração"><Input maxLength={40} value={b.duration} placeholder="Ex.: 30 s" onChange={e => brief({ duration: e.target.value })} /></Field>
             <Field label="Versões"><Input type="number" min={1} max={20} value={b.versions} onChange={e => brief({ versions: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} /></Field>
             <Field label="Limite de créditos"><Input type="number" min={0} max={100000} value={b.max_credits ?? ''} placeholder="Sem limite" onChange={e => brief({ max_credits: e.target.value === '' ? null : Math.min(100_000, Math.max(0, Math.round(Number(e.target.value)) || 0)) })} /></Field>
             <Field label="Idioma"><Input maxLength={100} value={item.language} onChange={e => set({ ...item, language: e.target.value })} /></Field></div>
           <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={b.captions} onChange={e => brief({ captions: e.target.checked })} />Colocar legenda no vídeo</label></div>
+        <div className="grid gap-3 sm:grid-cols-2"><Field label="Precisa aparecer"><Textarea rows={3} maxLength={2000} value={b.must} onChange={e => brief({ must: e.target.value })} /></Field><Field label="Não pode aparecer"><Textarea rows={3} maxLength={2000} value={b.avoid} onChange={e => brief({ avoid: e.target.value })} /></Field></div>
         <Field label="Instruções"><Textarea rows={3} value={item.instructions} maxLength={5000} placeholder="Algo específico que a IA deve seguir" onChange={e => set({ ...item, instructions: e.target.value })} /></Field>
         <Field label="Editor responsável"><select value={item.assigned_to} onChange={e => set({ ...item, assigned_to: e.target.value })}><option value="">Ninguém</option>{editors.map(p => <option key={p.id} value={p.id}>{p.display_name || 'Sem nome'}</option>)}</select></Field>
       </div>}
@@ -123,7 +125,7 @@ export function ItemFields({ item, set, files, setFiles, start = 1, showName = t
 /** Resumo do briefing na tela do criativo. */
 export function BriefSummary({ value }: { value: unknown }) {
   const b = readBrief(value); if (!b.task) return null;
-  const rows = [['O que fazer', TASKS[b.task].title], ['Aproveitar da referência', b.keep.map(k => KEEP[k]).join(', ')], ['País', b.country], ['Preço', b.price], ['Garantia', b.guarantee], ['Chamada final', b.cta], ['Roteiro', SCRIPTS[b.script]], ['Precisa aparecer', b.must], ['Não pode aparecer', b.avoid], ['Voz', [VOICES[b.voice], b.voice === 'nova' ? b.voice_name : ''].filter(Boolean).join(' · ')], ['Duração', b.duration], ['Versões', String(b.versions)], ['Legenda', b.captions ? 'Sim' : 'Não'], ['Limite de créditos', b.max_credits === null ? '' : String(b.max_credits)]].filter(([, v]) => v);
+  const rows = [['O que fazer', TASKS[b.task].title], ['Aproveitar da referência', b.keep.map(k => KEEP[k]).join(', ')], ['País', b.country], ['Preço', b.price], ['Garantia', b.guarantee], ['Chamada final', b.cta], ['Fidelidade', usesFidelity(b.task) ? FIDELITY[b.fidelity].title : ''], ['Formato do anúncio', b.ad_format], ['Precisa aparecer', b.must], ['Não pode aparecer', b.avoid], ['Voz', [VOICES[b.voice], b.voice === 'nova' ? b.voice_name : ''].filter(Boolean).join(' · ')], ['Duração', b.duration], ['Versões', String(b.versions)], ['Legenda', b.captions ? 'Sim' : 'Não'], ['Limite de créditos', b.max_credits === null ? '' : String(b.max_credits)]].filter(([, v]) => v);
   return <dl className="details-list">{rows.map(([k, v]) => <div key={k}><dt className="shrink-0">{k}</dt><dd className="whitespace-pre-wrap text-right">{v}</dd></div>)}
     {b.source && <div><dt>Anúncio do Spy</dt><dd><a className="text-primary hover:underline" href={b.source.url} target="_blank" rel="noreferrer">{b.source.library_ad_id}</a></dd></div>}</dl>;
 }
@@ -146,7 +148,7 @@ export function DemandForm({ open, setOpen, source, offerId, preset }: { open: b
   const spy = dropped ? [] : preset?.reference ?? []; const filesOf = (n: number): ItemFiles => { const f = files[n] ?? noFiles(); return n === 0 ? { ...f, reference: [...spy, ...f.reference] } : f; };
   const setItem = (v: ItemInput) => setForm({ ...form, items: form.items.map((x, n) => n === i ? v : x) });
   const setItemFiles = (f: ItemFiles) => { let next = f; if (i === 0 && spy.length) { const kept = f.reference.includes(spy[0]!); if (!kept) setDropped(true); next = { ...f, reference: f.reference.filter(x => !spy.includes(x)) }; } setFiles(files.map((x, n) => n === i ? next : x)); };
-  const missing = [...(form.offer_id ? [] : ['a oferta']), ...briefMissing(readBrief(item.ai_brief), { reference: filesOf(i).reference.length > 0, material: filesOf(i).material.length > 0 })];
+  const missing = [...(form.offer_id ? [] : ['a oferta']), ...briefMissing(readBrief(item.ai_brief), { reference: filesOf(i).reference.length > 0, material: filesOf(i).material.length > 0, copy: !!item.copy?.trim() })];
   const remove = (n: number) => { setForm({ ...form, items: form.items.filter((_, x) => x !== n) }); setFiles(files.filter((_, x) => x !== n)); setActive(0); };
 
   const submit = async () => {
