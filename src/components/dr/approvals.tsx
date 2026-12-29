@@ -11,7 +11,7 @@ import { reviewCreative } from '@/lib/operations.functions';
 import { fileUrl } from '@/lib/dr.functions';
 import { refreshWorkspace } from '@/lib/workspace-refresh';
 import { useIsAdmin, useWorkspace } from './workspace';
-import { CopyView, Empty, PageHeader, errorMessage } from './common';
+import { Empty, PageHeader, errorMessage } from './common';
 
 type W = ReturnType<typeof useWorkspace>;
 function Media({ file, label }: { file: W['files'][number]; label: string }) {
@@ -41,15 +41,15 @@ function ApprovalCard({ item }: { item: W['items'][number] }) {
       toast.success(decision === 'Aprovado' ? 'Vídeo aprovado' : 'Pedido de ajuste enviado');
     } catch (e) { toast.error(errorMessage(e)); setBusy(false); }
   };
-  return <article className="grid gap-5 rounded-2xl border bg-card p-4 lg:grid-cols-[auto_minmax(0,1fr)]">
-    <div className={`grid gap-3 ${reference ? 'grid-cols-2 lg:w-[540px]' : 'mx-auto w-full max-w-[300px] lg:w-[300px]'}`}>
+  return <article className="grid gap-5 rounded-2xl border bg-card p-4 md:grid-cols-[auto_minmax(0,1fr)]">
+    <div className={`grid content-start items-start gap-3 ${reference ? 'grid-cols-2 md:w-[380px] xl:w-[560px]' : 'mx-auto w-full max-w-[300px] md:w-[240px] xl:w-[300px]'}`}>
       {file ? <Media key={file.id} file={file} label={`Vídeo pronto · V${version?.version}`} /> : <Empty title="Nenhum vídeo final enviado" />}
       {reference && <Media file={reference} label="Referência" />}
     </div>
     <div className="flex min-w-0 flex-col gap-4">
       <div><h2 className="text-lg font-semibold">{item.name}</h2><p className="muted text-sm">{offer?.name ?? 'Sem oferta'} · {item.language} · {item.format}{version && ` · enviado em ${new Date(version.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}</p></div>
       {versions.length > 1 && <div role="group" aria-label="Versões" className="flex flex-wrap gap-1.5">{versions.map(v => <button key={v.id} type="button" aria-pressed={v.id === version?.id} onClick={() => setPicked(v.id)} className={`rounded-full border px-3 py-1 text-xs font-medium ${v.id === version?.id ? 'border-primary bg-primary/15 text-primary' : 'muted hover:text-foreground'}`}>V{v.version}</button>)}</div>}
-      <div className="max-h-72 overflow-auto rounded-xl border p-3"><CopyView value={item.copy} /></div>
+      {item.copy?.trim() && <div><h3 className="mb-1.5 text-sm font-medium">Copy</h3><p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border p-3 text-sm leading-relaxed">{item.copy}</p></div>}
       {asking && <div className="grid gap-2"><label htmlFor={`aj-${item.id}`} className="text-sm font-medium">O que precisa mudar?</label><Textarea id={`aj-${item.id}`} autoFocus maxLength={5000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ex.: a legenda está pequena; troque a voz por uma mais animada" /></div>}
       <div className="mt-auto flex flex-wrap gap-2">
         {admin && file && (asking
