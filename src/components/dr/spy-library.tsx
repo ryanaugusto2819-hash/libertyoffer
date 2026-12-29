@@ -2,11 +2,13 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
-import { CalendarClock, ChevronDown, Copy, Download, FileText, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
+import { CalendarClock, ChevronDown, ClipboardPlus, Copy, Download, FileText, ExternalLink, LoaderCircle, MessageCircle, Play, TrendingUp, Users, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { getSpyLibrary, transcribeSpyLibraryAd, VALIDADO_POR_DIA, type SpyAudience, type SpyLibraryAd } from '@/lib/spy-library.functions';
 import { Button } from '@/components/ui/button';
+import { DemandForm } from './demand-form';
+import { useIsAdmin } from './workspace';
 import { Empty, Modal, errorMessage } from './common';
 
 
@@ -93,12 +95,25 @@ function TranscriptButton({ ad }: { ad: SpyLibraryAd }) {
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
   return <>
-    <Button size="sm" variant={text ? 'secondary' : 'default'} disabled={busy} onClick={click}>{busy ? <LoaderCircle className="animate-spin" /> : <FileText />}{busy ? 'Transcrevendo…' : text ? 'Ver transcrição' : 'Transcrever criativo'}</Button>
+    <Button size="sm" variant={text ? 'secondary' : 'outline'} disabled={busy} onClick={click}>{busy ? <LoaderCircle className="animate-spin" /> : <FileText />}{busy ? 'Transcrevendo…' : text ? 'Ver transcrição' : 'Transcrever criativo'}</Button>
     <Modal open={open} onOpenChange={setOpen} title="Transcrição do criativo" description={`Anúncio ${ad.library_ad_id}`}>
       <p className="max-h-[55vh] overflow-y-auto whitespace-pre-wrap rounded-xl border bg-muted/40 p-4 text-sm leading-relaxed">{text}</p>
       <div className="mt-3 flex justify-end"><Button size="sm" onClick={async () => { try { await navigator.clipboard.writeText(text); toast.success('Transcrição copiada'); } catch { toast.error('Não foi possível copiar'); } }}><Copy />Copiar texto</Button></div>
     </Modal>
   </>;
+}
+
+// Cria uma demanda com este anúncio já anexado como referência (o vídeo é copiado, porque o link da Meta vence).
+function DemandFromAd({ ad }: { ad: SpyLibraryAd }) {
+  const [open, setOpen] = useState(false); const [loading, setLoading] = useState(false); const [reference, setReference] = useState<File[]>([]);
+  const start = async () => {
+    setOpen(true); if (reference.length || (!ad.video_url && !ad.cover_url)) return;
+    setLoading(true);
+    try { const blob = await fetchCreative(ad); setReference([new File([blob], `anuncio-${ad.library_ad_id}.${ad.video_url ? 'mp4' : 'jpg'}`, { type: blob.type || (ad.video_url ? 'video/mp4' : 'image/jpeg') })]); }
+    catch (e) { toast.error(`Não consegui trazer o vídeo: ${errorMessage(e)}`); } finally { setLoading(false); }
+  };
+  return <><Button size="sm" onClick={start}><ClipboardPlus />Criar demanda</Button>
+    {open && <DemandForm open setOpen={setOpen} preset={{ title: `Ref. ${ad.title || ad.library_ad_id}`.slice(0, 200), reference, loading, brief: { task: 'referencia', keep: ['estrutura', 'ritmo'], source: { library_ad_id: ad.library_ad_id, url: `https://www.facebook.com/ads/library/?id=${ad.library_ad_id}`, transcript: (ad.transcript ?? '').slice(0, 20_000), body: ad.body_text.slice(0, 10_000) } } }} />}</>;
 }
 
 function AdCard({ ad }: { ad: SpyLibraryAd }) {
@@ -108,7 +123,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
     setLoading(true); setPlayError('');
     try { setPlaying(URL.createObjectURL(await fetchCreative(ad))); } catch (e) { setPlayError(errorMessage(e)); } finally { setLoading(false); }
   }; const [busy, setBusy] = useState(false); const [more, setMore] = useState(false);
-  const days = daysRunning(ad);
+  const admin = useIsAdmin(); const days = daysRunning(ad);
   const perDay = dailyReach(ad);
   const libraryLink = `https://www.facebook.com/ads/library/?id=${ad.library_ad_id}`;
   return <article className={`rounded-md border overflow-hidden grid ${ad.is_origin ? 'border-emerald-500' : ''}`}>
@@ -167,6 +182,7 @@ function AdCard({ ad }: { ad: SpyLibraryAd }) {
         <MessageCircle size={13} className="text-emerald-500" />{ad.cta_text || 'Botão'}{ad.title ? <span className="muted">· {ad.title}</span> : null}
       </div>}
       {/* Ações */}
+      {admin && <DemandFromAd ad={ad} />}
       {ad.video_url && <TranscriptButton ad={ad} />}
       <div className="grid grid-cols-[1fr_auto] gap-2">
         {(ad.video_url || ad.cover_url) ? <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); try { await downloadCreative(ad); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); } }}>{busy ? <LoaderCircle className="animate-spin" /> : <Download />}Baixar criativo</Button> : <span />}

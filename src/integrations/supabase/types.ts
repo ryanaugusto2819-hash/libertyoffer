@@ -142,6 +142,7 @@ export type Database = {
       }
       demand_items: {
         Row: {
+          ai_brief: Json
           assigned_to: string | null
           copy: string
           created_at: string
@@ -160,6 +161,7 @@ export type Database = {
           status: string
         }
         Insert: {
+          ai_brief?: Json
           assigned_to?: string | null
           copy?: string
           created_at?: string
@@ -178,6 +180,7 @@ export type Database = {
           status?: string
         }
         Update: {
+          ai_brief?: Json
           assigned_to?: string | null
           copy?: string
           created_at?: string
