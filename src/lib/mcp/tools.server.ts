@@ -28,6 +28,14 @@ async function one(q: any, what: string): Promise<any> {
   if (!row) throw new ToolError(`${what} não encontrado(a) ou sem acesso.`);
   return row;
 }
+const ltPages = z.array(z.object({ page_id: z.string().regex(/^\d+$/), page_name: z.string().max(200).default(''), decisao: z.enum(['low_ticket', 'descartada', 'sem_escala', 'sem_dados']), produto: z.string().max(200).default(''), motivo: z.string().max(300).default(''), alcance: z.int().min(0).nullable().default(null), anuncios: z.int().min(0).nullable().default(null), dias: z.int().min(0).nullable().default(null) }));
+/** Guarda a decisão de cada página e quando vale olhar de novo. */
+async function saveLtPages(db: any, country: 'BR' | 'MX', pages: any[]) {
+  const iso = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const recheck: Record<string, string | null> = { low_ticket: null, descartada: iso(60), sem_escala: iso(5), sem_dados: iso(0.1) };
+  const rows = [...new Map(pages.map(p => [p.page_id, p])).values()];
+  for (let i = 0; i < rows.length; i += 500) await get(db.from('lt_pages').upsert(rows.slice(i, i + 500).map(p => ({ page_id: p.page_id, country, page_name: p.page_name, decision: p.decisao, product: p.produto, reason: p.motivo, reach: p.alcance, active_ads: p.anuncios, days: p.dias, recheck_at: recheck[p.decisao], updated_at: new Date().toISOString() })), { onConflict: 'page_id,country' }).select('page_id'));
+}
 /** Grava palavras inteligentes novas (sem repetir as que já existem no país). */
 async function addSmartKeywords(db: any, country: 'BR' | 'MX', terms: string[], note: string): Promise<number> {
   if (!terms.length) return 0;
@@ -613,13 +621,10 @@ export const tools: Tool[] = [
     busca_id: id('da busca'), termo_id: id('da palavra'), termo: z.string().max(80), pais: z.enum(['BR', 'MX']),
     anuncios_total: z.int().min(0).default(0), anuncios_vistos: z.int().min(0).default(0), anuncios_whatsapp: z.int().min(0).default(0), paginas_novas: z.int().min(0).default(0),
     paginas_low_ticket: z.int().min(0).default(0), paginas_com_escala: z.int().min(0).default(0), ofertas: z.int().min(0).default(0), custo_usd: z.number().min(0).default(0), nota: z.string().max(1000).default(''), falhou: z.boolean().default(false),
-    paginas: z.array(z.object({ page_id: z.string().regex(/^\d+$/), page_name: z.string().max(200).default(''), decisao: z.enum(['low_ticket', 'descartada', 'sem_escala', 'sem_dados']), produto: z.string().max(200).default(''), motivo: z.string().max(300).default(''), alcance: z.int().min(0).nullable().default(null), anuncios: z.int().min(0).nullable().default(null), dias: z.int().min(0).nullable().default(null) })).max(3000).default([]),
+    paginas: ltPages.max(3000).default([]),
     palavras_novas: z.array(z.string().min(2).max(80)).max(40).default([]),
   }, async (a, { db }) => {
-    const iso = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
-    const recheck = { low_ticket: null, descartada: iso(60), sem_escala: iso(4), sem_dados: iso(1) } as const;
-    const rows = [...new Map(a.paginas.map((p: any) => [p.page_id, p])).values()] as any[];
-    for (let i = 0; i < rows.length; i += 500) await get(db.from('lt_pages').upsert(rows.slice(i, i + 500).map(p => ({ page_id: p.page_id, country: a.pais, page_name: p.page_name, decision: p.decisao, product: p.produto, reason: p.motivo, reach: p.alcance, active_ads: p.anuncios, days: p.dias, recheck_at: recheck[p.decisao as keyof typeof recheck], updated_at: new Date().toISOString() })), { onConflict: 'page_id,country' }).select('page_id'));
+    await saveLtPages(db, a.pais, a.paginas);
     await get(db.from('lt_search_log').insert({ run_id: a.busca_id, keyword_id: a.termo_id, term: a.termo, country: a.pais, ads_total: a.anuncios_total, ads_seen: a.anuncios_vistos, ads_whatsapp: a.anuncios_whatsapp, pages_new: a.paginas_novas, pages_low_ticket: a.paginas_low_ticket, pages_scaled: a.paginas_com_escala, offers: a.ofertas, cost_usd: a.custo_usd, note: a.nota }).select('id'));
     const [k, run] = await Promise.all([get<any>(db.from('lt_keywords').select('*').eq('id', a.termo_id).maybeSingle()), get<any>(db.from('lt_runs').select('*').eq('id', a.busca_id).maybeSingle())]);
     // Falha técnica (Biblioteca fora do ar) não conta contra a palavra.
@@ -631,6 +636,13 @@ export const tools: Tool[] = [
     }
     return { restam, palavras_criadas: await addSmartKeywords(db, a.pais, a.palavras_novas, `descoberta em "${a.termo}"`) };
   }),
+  T('paginas_para_medir_low_ticket', 'Páginas de Low Ticket para medir', 'read', 'Páginas que a IA já aprovou como Low Ticket e que ainda precisam de medição de escala (a Biblioteca não respondeu, ou estavam pequenas e já passou o prazo). Traz também a configuração.', { limite: z.int().min(1).max(30).default(6) }, async (a, { db }) => {
+    const [cfg, rows] = await Promise.all([db.from('spy_settings').select('value').eq('key', 'low_ticket').maybeSingle(),
+      get<any[]>(db.from('lt_pages').select('page_id,country,page_name,product,reason').in('decision', ['sem_dados', 'sem_escala']).lt('recheck_at', new Date().toISOString()).order('decision').order('recheck_at').limit(a.limite))]);
+    if (cfg.error) throw new ToolError(cfg.error.message);
+    return { config: { ...LT_DEFAULT, ...(cfg.data?.value ?? {}) }, paginas: rows };
+  }),
+  T('registrar_paginas_low_ticket', 'Registrar medição de páginas (Low Ticket)', 'write', 'Grava o resultado da medição de páginas já aprovadas pela IA, fora de uma busca.', { pais: z.enum(['BR', 'MX']), paginas: ltPages.min(1).max(100) }, async (a, { db }) => { await saveLtPages(db, a.pais, a.paginas); return { ok: true }; }),
   T('exemplos_low_ticket', 'Transcrições para palavras inteligentes', 'read', 'Anúncios de ofertas de Low Ticket ainda não usados para criar palavras inteligentes, com texto e transcrição, e as palavras que já existem.', {}, async (_a, { db }) => {
     const usados = await db.from('spy_settings').select('value').eq('key', 'low_ticket_usados').maybeSingle();
     if (usados.error) throw new ToolError(usados.error.message);
