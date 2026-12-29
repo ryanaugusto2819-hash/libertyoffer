@@ -26,7 +26,20 @@ export const createCloneJob = createServerFn({ method: 'POST' }).middleware([req
     const n = await s.from('spy_flow_steps').select('id', { count: 'exact', head: true }).eq('spy_offer_id', data.spy_offer_id).eq('sender', 'anunciante');
     if (n.error) throw new Error(n.error.message);
     if (!n.count) throw new Error('Esta oferta ainda não tem fluxo capturado.');
-    const r = await s.from('spy_clone_jobs').insert({ ...data, created_by: context.userId }).select('id').single();
+    // Links de 7 dias para o Claude ouvir os áudios e ver as imagens (os arquivos são privados).
+    const st = await s.from('spy_flow_steps').select('position,kind,file_id').eq('spy_offer_id', data.spy_offer_id).eq('sender', 'anunciante').not('file_id', 'is', null).order('position');
+    if (st.error) throw new Error(st.error.message);
+    const steps = st.data as { position: number; kind: string; file_id: string }[]; let files: { position: number; kind: string; name: string; mime: string; url: string }[] = [];
+    if (steps.length) {
+      const f = await s.from('files').select('id,path,name,mime_type').in('id', steps.map(x => x.file_id));
+      if (f.error) throw new Error(f.error.message);
+      const byId = new Map((f.data as { id: string; path: string; name: string; mime_type: string }[]).map(x => [x.id, x]));
+      const signed = await s.storage.from('dr-files').createSignedUrls([...byId.values()].map(x => x.path), 7 * 86_400);
+      if (signed.error) throw new Error(signed.error.message);
+      const urls = new Map((signed.data as { path: string | null; signedUrl: string }[]).map(x => [x.path, x.signedUrl]));
+      files = steps.flatMap(x => { const file = byId.get(x.file_id); const url = file && urls.get(file.path); return file && url ? [{ position: x.position, kind: x.kind, name: file.name, mime: file.mime_type, url }] : []; });
+    }
+    const r = await s.from('spy_clone_jobs').insert({ ...data, files, created_by: context.userId }).select('id').single();
     if (r.error) throw new Error(r.error.message);
     return { id: r.data.id as string };
   });
