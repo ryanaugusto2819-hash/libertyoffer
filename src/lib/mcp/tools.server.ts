@@ -144,7 +144,7 @@ const spyCaptureShape = {
     whatsapp_prefill: z.string().max(1000).optional().describe('Mensagem pronta do anúncio'), search_term: z.string().max(200).optional().describe('Termo usado no aquecimento'),
     source: z.enum(['nativo', 'biblioteca', 'manual']).optional(), nicho: z.string().max(100).optional(), produto: z.string().max(200).optional(),
     pais: z.string().max(40).optional().describe('BR, MX... (define o DDI de números sem +)'), idioma: z.string().max(40).optional(),
-    library_url: z.string().max(2000).optional(), post_url: z.string().max(2000).optional().describe('Link do post/anúncio no Instagram (a IA pega a capa do vídeo por ele)'), notas: z.string().max(5000).optional(), ai_tags: z.record(z.string(), z.unknown()).optional().describe('Tags da IA (nicho, ângulo, preço...)'),
+    sales_url: z.string().max(2000).optional().describe('Página de vendas para onde o anúncio leva'), library_url: z.string().max(2000).optional(), post_url: z.string().max(2000).optional().describe('Link do post/anúncio no Instagram (a IA pega a capa do vídeo por ele)'), notas: z.string().max(5000).optional(), ai_tags: z.record(z.string(), z.unknown()).optional().describe('Tags da IA (nicho, ângulo, preço...)'),
   }).optional(),
   paginas: z.array(z.object({
     page_id: digits('ID da página no Facebook'), page_name: z.string().max(200).optional(), library_url: z.string().max(2000).optional(),
@@ -386,6 +386,8 @@ export const tools: Tool[] = [
     const postUrl = /^https?:\/\//i.test(rawPost) ? cleanSpyLink(rawPost) : '';
     // Guarda o link do post só se a oferta ainda não tinha um (o primeiro é o anúncio que o spy viu).
     if (postUrl && resultado?.spy_offer_id) await get(db.from('spy_offers').update({ post_url: postUrl }).eq('id', resultado.spy_offer_id).eq('post_url', '').select('id'));
+    const salesUrl = (a.oferta?.sales_url ?? '').trim();
+    if (/^https?:\/\//i.test(salesUrl) && resultado?.spy_offer_id) await get(db.from('spy_offers').update({ sales_url: salesUrl }).eq('id', resultado.spy_offer_id).eq('sales_url', '').select('id'));
     // Detalhes da Biblioteca (texto, capa, vídeo, impressões...) e anúncios que pararam.
     const detalhes = (a.anuncios ?? []).filter((x: Record<string, unknown>) => ['body_text', 'cover_url', 'video_url', 'impressions_text', 'platforms', 'cta_text'].some(k => x[k] !== undefined));
     let biblioteca = null;
