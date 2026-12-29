@@ -6,6 +6,7 @@ import { downloadPublicFile, MAX_BYTES } from './remote-file.server';
 import { ToolError, hideKeys, type Ctx, type Tool } from './protocol';
 import { cleanSpyLink, detectSpyLinkKind, spyJobStatuses, spyLinkSchema } from '../spy-links';
 import { analyzeSpyScreen } from '../spy-vision.server';
+import { LT_DEFAULT, pickKeywords, type LtConfig, type LtKeyword } from '../low-ticket';
 
 const BUCKET = 'dr-files';
 const id = (what: string) => z.uuid().describe(`ID ${what}`);
@@ -26,6 +27,15 @@ async function one(q: any, what: string): Promise<any> {
   const row = await get(q.maybeSingle());
   if (!row) throw new ToolError(`${what} não encontrado(a) ou sem acesso.`);
   return row;
+}
+/** Grava palavras inteligentes novas (sem repetir as que já existem no país). */
+async function addSmartKeywords(db: any, country: 'BR' | 'MX', terms: string[], note: string): Promise<number> {
+  if (!terms.length) return 0;
+  const has = new Set((await get<any[]>(db.from('lt_keywords').select('term').eq('country', country).limit(2000))).map(k => k.term.toLowerCase()));
+  const rows: any[] = [];
+  for (const raw of terms) { const term = raw.replace(/\s+/g, ' ').trim(); if (term.length >= 2 && !has.has(term.toLowerCase())) { has.add(term.toLowerCase()); rows.push({ term, country, source: 'inteligente', note }); } }
+  if (rows.length) await get(db.from('lt_keywords').insert(rows).select('id'));
+  return rows.length;
 }
 const search = (v: string) => `%${v.replace(/[%_\\,()]/g, ' ').trim()}%`;
 const range = (q: any, a: { limite: number; pagina: number }) => q.range((a.pagina - 1) * a.limite, a.pagina * a.limite - 1);
@@ -535,6 +545,113 @@ export const tools: Tool[] = [
   T('paginas_conhecidas_spy', 'Páginas já no SPY', 'read', 'IDs de todas as páginas da Biblioteca que já estão ligadas a alguma oferta SPY (para não trazer de novo).', {}, async (_a, { db }) => {
     const rows = await get(db.from('spy_offer_pages').select('page_id').limit(20000)) as { page_id: string }[];
     return { page_ids: [...new Set(rows.map(r => r.page_id))] };
+  }),
+  // ---------- Operação (Low Ticket / Nutra) e spy de Low Ticket ----------
+  T('ofertas_para_classificar_spy', 'Ofertas sem categoria', 'read', 'Ofertas SPY que a IA ainda precisa classificar em low_ticket ou nutra (ou reavaliar porque chegou informação nova, como o funil do WhatsApp). Não traz as que foram definidas à mão.', { limite: z.int().min(1).max(40).default(20) }, async (a, { db }) => {
+    const offers = await get<any[]>(db.from('spy_offers').select('id,name,product,niche,page_name,ad_text,funnel_summary,funnel_price,operation_basis').eq('archived', false).neq('operation_by', 'manual').order('created_at', { ascending: false }).limit(500));
+    if (!offers.length) return { ofertas: [] };
+    const ads = await get<any[]>(db.from('spy_library_ads').select('spy_offer_id,title,body_text,cta_text,transcript,reach').in('spy_offer_id', offers.map(o => o.id)).order('reach', { ascending: false, nullsFirst: false }).limit(1000));
+    const out: any[] = [];
+    for (const { operation_basis, ...o } of offers) {
+      const mine = ads.filter(x => x.spy_offer_id === o.id); const withText = mine.find(x => x.body_text) ?? mine[0]; const transcript = mine.find(x => x.transcript)?.transcript ?? '';
+      const texto = withText?.body_text || o.ad_text || '';
+      // Só volta para a IA quando aparece um tipo de informação que ela ainda não tinha visto.
+      const base = [texto && 'anuncio', transcript && 'video', o.funnel_summary && 'funil'].filter(Boolean).join('+');
+      if (!base || base === operation_basis) continue;
+      out.push({ id: o.id, base, nome: o.name, produto: o.product, nicho: o.niche, titulo: withText?.title ?? '', texto_anuncio: texto.slice(0, 700), transcricao: transcript.slice(0, 900), funil: o.funnel_summary.slice(0, 700), preco: o.funnel_price.slice(0, 200) });
+      if (out.length >= a.limite) break;
+    }
+    return { ofertas: out };
+  }),
+  T('classificar_ofertas_spy', 'Gravar categoria das ofertas SPY', 'write', 'Grava a categoria decidida pela IA: low_ticket (entrega digital: PDF, vídeo-aula, arquivo) ou nutra (produto físico); vazio = não deu para saber. Nunca muda a categoria definida à mão.', {
+    itens: z.array(z.object({ id: id('da oferta SPY'), operacao: z.enum(['', 'low_ticket', 'nutra']), motivo: z.string().max(500).default(''), base: z.string().max(60).default('') })).min(1).max(40),
+  }, async (a, { db }) => {
+    let n = 0;
+    for (const i of a.itens) {
+      // Sem certeza não apaga uma categoria que já existia.
+      const r = await get<any[]>(db.from('spy_offers').update({ operation_basis: i.base, operation_at: new Date().toISOString(), ...(i.operacao ? { operation: i.operacao, operation_by: 'ia', operation_reason: i.motivo } : {}) }).eq('id', i.id).neq('operation_by', 'manual').select('id'));
+      n += r?.length ?? 0;
+    }
+    return { gravadas: n };
+  }),
+  T('proximo_termo_low_ticket', 'Próxima palavra do spy de Low Ticket', 'read', 'Usado pelo robô do PC: devolve a configuração e a próxima palavra a pesquisar (cria a busca diária quando estiver na hora). termo null = nada a fazer.', {}, async (_a, { db }) => {
+    const [cfg, kw, runs, log] = await Promise.all([
+      db.from('spy_settings').select('value').eq('key', 'low_ticket').maybeSingle(), get<LtKeyword[]>(db.from('lt_keywords').select('*').limit(1000)),
+      get<any[]>(db.from('lt_runs').select('*').order('created_at', { ascending: false }).limit(20)),
+      get<any[]>(db.from('lt_search_log').select('cost_usd').gte('created_at', new Date(Date.now() - 86_400_000).toISOString()).limit(1000)),
+    ]);
+    if (cfg.error) throw new ToolError(cfg.error.message);
+    const config: LtConfig = { ...LT_DEFAULT, ...(cfg.data?.value ?? {}) };
+    const gasto = log.reduce((s, l) => s + Number(l.cost_usd), 0);
+    if (gasto >= config.gasto_dia_usd) return { termo: null, motivo: `limite de gasto do dia atingido (US$ ${gasto.toFixed(3)})` };
+    let run = runs.find(r => r.status === 'rodando');
+    if (!run) {
+      const last = runs.find(r => r.origin === 'diaria');
+      if (!config.diario || (last && Date.now() - Date.parse(last.created_at) < 23 * 3_600_000)) return { termo: null };
+      const queue = pickKeywords(kw, { paises: config.paises, fontes: config.fontes, limite: config.termos_por_busca, now: new Date(), diaria: true }).map(k => k.id);
+      if (!queue.length) return { termo: null };
+      run = await get(db.from('lt_runs').insert({ origin: 'diaria', countries: config.paises, sources: config.fontes, queue, total: queue.length }).select('*').single());
+    }
+    const next = (run.queue as string[]).map(q => kw.find(k => k.id === q)).find(Boolean);
+    if (!next) { await get(db.from('lt_runs').update({ status: 'concluida', queue: [], finished_at: new Date().toISOString() }).eq('id', run.id).select('id')); return { termo: null }; }
+    return { config, busca: { id: run.id, feitas: run.done, total: run.total }, termo: { id: next.id, texto: next.term, pais: next.country }, gasto_24h: gasto };
+  }),
+  T('paginas_low_ticket', 'Páginas já avaliadas (Low Ticket)', 'read', 'Das páginas informadas, devolve as que não precisam ser analisadas de novo: já decididas pela IA (e ainda no prazo) ou já cadastradas no SPY.', { pais: z.enum(['BR', 'MX']), page_ids: z.array(z.string().regex(/^\d+$/)).max(3000) }, async (a, { db }) => {
+    const pular = new Set<string>(); const reaproveitar: Record<string, string> = {}; const now = Date.now();
+    for (let i = 0; i < a.page_ids.length; i += 200) {
+      const ids = a.page_ids.slice(i, i + 200);
+      const [seen, known] = await Promise.all([get<any[]>(db.from('lt_pages').select('page_id,decision,product,recheck_at').eq('country', a.pais).in('page_id', ids)), get<any[]>(db.from('spy_offer_pages').select('page_id').in('page_id', ids))]);
+      known.forEach(p => pular.add(p.page_id));
+      for (const p of seen) {
+        if (!p.recheck_at || Date.parse(p.recheck_at) > now) pular.add(p.page_id);
+        else if (p.decision === 'sem_escala' || p.decision === 'sem_dados') reaproveitar[p.page_id] = p.product; // a IA já disse que é low ticket: só mede a escala de novo
+      }
+    }
+    return { pular: [...pular], ja_low_ticket: reaproveitar };
+  }),
+  T('registrar_termo_low_ticket', 'Registrar resultado de uma palavra (Low Ticket)', 'write', 'Usado pelo robô do PC: grava o resultado de uma palavra pesquisada, as decisões por página, o custo e as palavras novas que a IA descobriu, e avança a fila.', {
+    busca_id: id('da busca'), termo_id: id('da palavra'), termo: z.string().max(80), pais: z.enum(['BR', 'MX']),
+    anuncios_total: z.int().min(0).default(0), anuncios_vistos: z.int().min(0).default(0), anuncios_whatsapp: z.int().min(0).default(0), paginas_novas: z.int().min(0).default(0),
+    paginas_low_ticket: z.int().min(0).default(0), paginas_com_escala: z.int().min(0).default(0), ofertas: z.int().min(0).default(0), custo_usd: z.number().min(0).default(0), nota: z.string().max(1000).default(''), falhou: z.boolean().default(false),
+    paginas: z.array(z.object({ page_id: z.string().regex(/^\d+$/), page_name: z.string().max(200).default(''), decisao: z.enum(['low_ticket', 'descartada', 'sem_escala', 'sem_dados']), produto: z.string().max(200).default(''), motivo: z.string().max(300).default(''), alcance: z.int().min(0).nullable().default(null), anuncios: z.int().min(0).nullable().default(null), dias: z.int().min(0).nullable().default(null) })).max(3000).default([]),
+    palavras_novas: z.array(z.string().min(2).max(80)).max(40).default([]),
+  }, async (a, { db }) => {
+    const iso = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+    const recheck = { low_ticket: null, descartada: iso(60), sem_escala: iso(4), sem_dados: iso(1) } as const;
+    const rows = [...new Map(a.paginas.map((p: any) => [p.page_id, p])).values()] as any[];
+    for (let i = 0; i < rows.length; i += 500) await get(db.from('lt_pages').upsert(rows.slice(i, i + 500).map(p => ({ page_id: p.page_id, country: a.pais, page_name: p.page_name, decision: p.decisao, product: p.produto, reason: p.motivo, reach: p.alcance, active_ads: p.anuncios, days: p.dias, recheck_at: recheck[p.decisao as keyof typeof recheck], updated_at: new Date().toISOString() })), { onConflict: 'page_id,country' }).select('page_id'));
+    await get(db.from('lt_search_log').insert({ run_id: a.busca_id, keyword_id: a.termo_id, term: a.termo, country: a.pais, ads_total: a.anuncios_total, ads_seen: a.anuncios_vistos, ads_whatsapp: a.anuncios_whatsapp, pages_new: a.paginas_novas, pages_low_ticket: a.paginas_low_ticket, pages_scaled: a.paginas_com_escala, offers: a.ofertas, cost_usd: a.custo_usd, note: a.nota }).select('id'));
+    const [k, run] = await Promise.all([get<any>(db.from('lt_keywords').select('*').eq('id', a.termo_id).maybeSingle()), get<any>(db.from('lt_runs').select('*').eq('id', a.busca_id).maybeSingle())]);
+    // Falha técnica (Biblioteca fora do ar) não conta contra a palavra.
+    if (k && !a.falhou) await get(db.from('lt_keywords').update({ searches: k.searches + 1, ads_seen: k.ads_seen + a.anuncios_vistos, ads_whatsapp: k.ads_whatsapp + a.anuncios_whatsapp, pages_new: k.pages_new + a.paginas_novas, offers_found: k.offers_found + a.ofertas, last_search_at: new Date().toISOString() }).eq('id', k.id).select('id'));
+    let restam = 0;
+    if (run) {
+      const queue = (run.queue as string[]).filter(q => q !== a.termo_id); restam = queue.length;
+      await get(db.from('lt_runs').update({ queue, done: run.done + 1, ...(!queue.length && run.status === 'rodando' ? { status: 'concluida', finished_at: new Date().toISOString() } : {}) }).eq('id', run.id).select('id'));
+    }
+    return { restam, palavras_criadas: await addSmartKeywords(db, a.pais, a.palavras_novas, `descoberta em "${a.termo}"`) };
+  }),
+  T('exemplos_low_ticket', 'Transcrições para palavras inteligentes', 'read', 'Anúncios de ofertas de Low Ticket ainda não usados para criar palavras inteligentes, com texto e transcrição, e as palavras que já existem.', {}, async (_a, { db }) => {
+    const usados = await db.from('spy_settings').select('value').eq('key', 'low_ticket_usados').maybeSingle();
+    if (usados.error) throw new ToolError(usados.error.message);
+    const done = new Set<string>(usados.data?.value?.ids ?? []);
+    const offers = await get<any[]>(db.from('spy_offers').select('id,name,country').eq('operation', 'low_ticket').eq('archived', false).neq('review_status', 'reprovada').limit(500));
+    if (!offers.length) return { anuncios: [], palavras: [] };
+    const ads = (await get<any[]>(db.from('spy_library_ads').select('spy_offer_id,library_ad_id,body_text,transcript,video_url,reach').in('spy_offer_id', offers.map(o => o.id)).order('reach', { ascending: false, nullsFirst: false }).limit(1000))).filter(x => !done.has(x.library_ad_id));
+    // No máximo 1 anúncio por oferta a cada vez e 8 por rodada: variedade em vez de repetição.
+    const por = new Map<string, any>();
+    for (const x of ads) { const cur = por.get(x.spy_offer_id); if (!cur || (!cur.transcript && x.transcript)) por.set(x.spy_offer_id, x); }
+    const kw = await get<any[]>(db.from('lt_keywords').select('term,country').limit(1000));
+    return { anuncios: [...por.values()].slice(0, 8).map(x => { const o = offers.find(y => y.id === x.spy_offer_id); return { library_ad_id: x.library_ad_id, oferta: o.name, pais: /mx|m[eé]xico/i.test(o.country) ? 'MX' : 'BR', texto: (x.body_text ?? '').slice(0, 900), transcricao: (x.transcript ?? '').slice(0, 1800), tem_video: !!x.video_url }; }), palavras: kw };
+  }),
+  T('salvar_palavras_inteligentes', 'Salvar palavras inteligentes (Low Ticket)', 'write', 'Grava palavras criadas pela IA a partir das transcrições e marca os anúncios como usados. Ignora as que já existem.', { palavras: z.array(z.object({ termo: z.string().min(2).max(80), pais: z.enum(['BR', 'MX']) })).max(80), anuncios_usados: z.array(z.string().regex(/^\d+$/)).max(20).default([]) }, async (a, { db }) => {
+    const criadas = await addSmartKeywords(db, 'BR', a.palavras.filter((p: any) => p.pais === 'BR').map((p: any) => p.termo), 'criada das transcrições') + await addSmartKeywords(db, 'MX', a.palavras.filter((p: any) => p.pais === 'MX').map((p: any) => p.termo), 'criada das transcrições');
+    if (a.anuncios_usados.length) {
+      const cur = await db.from('spy_settings').select('value').eq('key', 'low_ticket_usados').maybeSingle();
+      if (cur.error) throw new ToolError(cur.error.message);
+      await get(db.from('spy_settings').upsert({ key: 'low_ticket_usados', value: { ids: [...new Set([...(cur.data?.value?.ids ?? []), ...a.anuncios_usados])].slice(-2000) }, updated_at: new Date().toISOString() }).select('key'));
+    }
+    return { criadas };
   }),
   T('adicionar_link_spy', 'Colocar link na fila do SPY', 'write', 'Coloca o link de um anúncio achado na mão (Instagram, Biblioteca de Anúncios ou wa.me) na fila. O trabalhador do PC processa e cria a oferta pendente.', { url: z.string().max(2000).describe('Link do anúncio'), notas: z.string().max(2000).default(''), whatsapp: z.string().max(40).default('').describe('Número do WhatsApp do vendedor (opcional)'), mensagem: z.string().max(1000).default('').describe('Primeira mensagem a mandar nesse número (opcional)') }, async (a, { db, userId }) => {
     const v = spyLinkSchema.parse({ url: a.url, notes: a.notas, whatsapp: a.whatsapp, message: a.mensagem });

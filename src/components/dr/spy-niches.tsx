@@ -86,7 +86,7 @@ export function SpyNichesButton() {
     catch (e) { toast.error(errorMessage(e)); }
   };
   return <>
-    <Button variant="ghost" onClick={() => setOpen(true)}><Library />Nichos</Button>
+    <Button variant="ghost" onClick={() => setOpen(true)}><Library />Spy Nutra (nichos)</Button>
     <Modal open={open} onOpenChange={v => { setOpen(v); if (!v) setEditing(undefined); }} title="Nichos (spy pela Biblioteca)">
       {editing !== undefined ? <NicheForm niche={editing} onDone={() => setEditing(undefined)} /> : q.isPending ? <Empty title="Carregando…" /> : q.isError ? <Empty title="Não foi possível carregar" description={q.error.message} /> : <div className="grid gap-4">
         <div className="flex items-start justify-between gap-3">
