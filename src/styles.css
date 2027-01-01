@@ -97,6 +97,9 @@ p.copy-panel-wide{font-size:17px;line-height:1.9}
 .ad-metrics dt{font-size:10px;color:var(--muted-foreground)}
 .ad-metrics dd{font-size:12px;font-weight:550;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ad-body>button:last-child{align-self:flex-start}
+.ad-group{display:grid;min-width:0}
+.ad-group.is-open{grid-column:1/-1;gap:14px;padding:14px;border:1px solid var(--primary);border-radius:10px}
+.ad-actions{display:flex;flex-wrap:wrap;gap:8px}
 .ad-play:focus-visible,.photo-add:focus-visible,.offer-thumb-empty:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .results-total td{font-weight:600;border-top:1px solid var(--border)}
 .manual-results{margin-top:28px;border-top:1px solid var(--border);padding-top:18px}
